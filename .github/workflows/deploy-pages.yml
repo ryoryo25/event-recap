@@ -42,8 +42,14 @@ jobs:
             exit 0
           fi
 
+          set +e
           DEPLOY_OUTPUT=$(npx --yes wrangler@4 deploy 2>&1)
+          DEPLOY_STATUS=$?
+          set -e
           echo "$DEPLOY_OUTPUT"
+          if [ "$DEPLOY_STATUS" -ne 0 ]; then
+            exit "$DEPLOY_STATUS"
+          fi
 
           WORKER_URL=$(printf '%s\n' "$DEPLOY_OUTPUT" | grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' | head -n 1 || true)
           if [ -z "$WORKER_URL" ]; then
@@ -68,9 +74,9 @@ jobs:
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
-            npm ci
+            npm ci --legacy-peer-deps
           else
-            npm install
+            npm install --legacy-peer-deps
           fi
 
       - name: Build static bundle for GitHub Pages
