@@ -1,4 +1,7 @@
 import type { RecapResponse, RecapStyle } from '../types/recap';
+import wrappedHeroImg from '../assets/images/concert_stage_wrapped_1798628932434.jpg';
+import replayHeroImg from '../assets/images/concert_crimson_replay_1798628932012.jpg';
+import youtubeHeroImg from '../assets/images/arena_lights_hero_1798628933850.jpg';
 
 export interface RecapThemeConfig {
   id: RecapStyle;
@@ -32,7 +35,7 @@ export const RECAP_THEMES: Record<RecapStyle, RecapThemeConfig> = {
     accentBgClass: 'bg-[#1ED760]',
     accentBorderClass: 'border-[#1ED760]/40',
     buttonClass: 'bg-[#1ED760] text-zinc-950 hover:bg-[#19c355]',
-    heroImage: '/src/assets/images/concert_stage_wrapped_1798628932434.jpg',
+    heroImage: wrappedHeroImg,
     slideGradients: [
       'from-[#09090B] via-[#0B1F14] to-[#09090B]',
       'from-[#111812] via-[#0D2B1B] to-[#09090B]',
@@ -59,7 +62,7 @@ export const RECAP_THEMES: Record<RecapStyle, RecapThemeConfig> = {
     accentBgClass: 'bg-[#FA233B]',
     accentBorderClass: 'border-[#FA233B]/40',
     buttonClass: 'bg-[#FA233B] text-white hover:bg-[#e11d34]',
-    heroImage: '/src/assets/images/concert_crimson_replay_1798628932012.jpg',
+    heroImage: replayHeroImg,
     slideGradients: [
       'from-[#0A0A0D] via-[#260910] to-[#0A0A0D]',
       'from-[#110B0E] via-[#2B0C16] to-[#0A0A0D]',
@@ -86,7 +89,7 @@ export const RECAP_THEMES: Record<RecapStyle, RecapThemeConfig> = {
     accentBgClass: 'bg-[#FF0033]',
     accentBorderClass: 'border-[#FF0033]/40',
     buttonClass: 'bg-[#FF0033] text-white hover:bg-[#e0002d]',
-    heroImage: '/src/assets/images/arena_lights_hero_1798628933850.jpg',
+    heroImage: youtubeHeroImg,
     slideGradients: [
       'from-[#0F0F0F] via-[#2B0A0F] to-[#0F0F0F]',
       'from-[#14100A] via-[#2E1F08] to-[#0F0F0F]',

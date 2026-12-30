@@ -4,6 +4,11 @@ import type { RecapResponse, RecapStyle, RecapViewMode } from './types/recap';
 import { buildDemoRecapResponse } from './data/demoRecapData';
 import { RECAP_STYLE_LIST, RECAP_THEMES, buildShareText } from './utils/recapThemes';
 import { exportRecapPosterPng, type PosterFormat } from './utils/posterCanvas';
+import { buildRecapFromHtmlInBrowser } from './utils/eventernoteBrowserParser';
+import {
+  fetchRecapWithStaticFallback,
+  StaticHostingFetchError,
+} from './utils/recapClient';
 import { Header } from './components/Header';
 import { LandingView } from './components/LandingView';
 import { StoryPlayer } from './components/StoryPlayer';
@@ -57,6 +62,7 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [suggestHtmlImport, setSuggestHtmlImport] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [eventMonthFilter, setEventMonthFilter] = useState<number | null>(null);
@@ -74,34 +80,55 @@ export default function App() {
     setIsLoading(true);
     setLoadingLabel(`@${userId} の ${year}年 イベント情報をイベンターノートから集計中...`);
     setErrorMessage(null);
+    setSuggestHtmlImport(false);
     setLastUserId(userId);
     setSelectedYear(year);
 
     try {
-      const params = new URLSearchParams({ userId, year: String(year) });
-      const res = await fetch(`/api/eventernote/recap?${params.toString()}`);
-      const payload = await res.json();
-
-      if (!res.ok) {
-        setErrorMessage(
-          payload?.message || 'イベント情報の取得に失敗しました。ユーザーIDをご確認ください。'
-        );
-        return;
-      }
-
-      setRecap(payload as RecapResponse);
+      const payload = await fetchRecapWithStaticFallback(userId, year);
+      setRecap(payload);
       setViewMode('story');
       setEventMonthFilter(null);
       setRecentUsers(saveRecentUser(payload.profile.userId));
-    } catch {
-      setErrorMessage(
-        'サーバーとの通信に失敗しました。ネットワーク状況を確認して再度お試しください。'
-      );
+    } catch (error) {
+      if (error instanceof StaticHostingFetchError) {
+        setSuggestHtmlImport(true);
+        setErrorMessage(error.message);
+      } else {
+        setErrorMessage(
+          error instanceof Error
+            ? error.message
+            : 'サーバーとの通信に失敗しました。ネットワーク状況を確認して再度お試しください。'
+        );
+      }
     } finally {
       setIsLoading(false);
       setLoadingLabel('');
     }
   }, []);
+
+  const handleImportHtml = useCallback(
+    (html: string, year: number, fallbackUserId?: string) => {
+      setErrorMessage(null);
+      setSuggestHtmlImport(false);
+      try {
+        const payload = buildRecapFromHtmlInBrowser(html, year, fallbackUserId);
+        setRecap(payload);
+        setSelectedYear(payload.year);
+        setLastUserId(payload.profile.userId);
+        setViewMode('story');
+        setEventMonthFilter(null);
+        setRecentUsers(saveRecentUser(payload.profile.userId));
+      } catch (error) {
+        setErrorMessage(
+          error instanceof Error
+            ? error.message
+            : 'HTMLの解析に失敗しました。イベンターノートの参加イベント一覧ページかご確認ください。'
+        );
+      }
+    },
+    []
+  );
 
   const handleTryDemo = useCallback((year: number = DEFAULT_YEAR) => {
     setErrorMessage(null);
@@ -239,8 +266,10 @@ export default function App() {
           recentUsers={recentUsers}
           isLoading={isLoading}
           errorMessage={errorMessage}
+          suggestHtmlImport={suggestHtmlImport}
           onSelectStyle={handleSelectStyle}
           onGenerate={fetchRecap}
+          onImportHtml={handleImportHtml}
           onTryDemo={handleTryDemo}
         />
       ) : (

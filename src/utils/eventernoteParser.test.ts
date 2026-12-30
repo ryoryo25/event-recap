@@ -1,11 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildEventernoteEventsUrl,
+  deduplicateEvents,
   extractEventernoteUserId,
   parseEventernoteEventsHtml,
   parseEventTimeInfo,
   parseValidYear,
 } from './eventernoteParser';
+
+test('buildEventernoteEventsUrl encodes userId cleanly', () => {
+  assert.equal(
+    buildEventernoteEventsUrl('ry_2_hinata', 2026),
+    'https://www.eventernote.com/users/ry_2_hinata/events/?year=2026&limit=1000'
+  );
+});
+
+test('deduplicateEvents removes duplicate entries with same id, date, and title', () => {
+  const sample = {
+    id: '503034',
+    title: 'テストライブ',
+    url: 'https://www.eventernote.com/events/503034',
+    date: '2026-04-24',
+    year: 2026,
+    month: 4,
+    day: 24,
+    weekday: '土',
+    venue: '横浜スタジアム',
+    durationMinutes: 180,
+    artists: ['アーティストA'],
+    participantCount: 100,
+  };
+  assert.equal(deduplicateEvents([sample, { ...sample }]).length, 1);
+  assert.equal(deduplicateEvents([sample, { ...sample, id: '503035' }]).length, 2);
+});
 
 test('extractEventernoteUserId handles raw IDs, @handles, and Eventernote URLs', () => {
   assert.equal(extractEventernoteUserId('ry_2_hinata'), 'ry_2_hinata');

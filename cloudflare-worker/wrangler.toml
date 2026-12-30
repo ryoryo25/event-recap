@@ -1,0 +1,7 @@
+name = "eventrecap-proxy"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# 必要に応じて自分の GitHub Pages オリジン (例: "https://<username>.github.io") に制限できます
+ALLOWED_ORIGIN = "*"

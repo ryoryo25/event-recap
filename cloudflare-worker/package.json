@@ -1,0 +1,9 @@
+{
+  "name": "eventrecap-cloudflare-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
+  }
+}
