@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker, { isValidUserId, resolveEventernoteTargetUrl } from '../../cloudflare-worker/worker.js';
 
 test('Cloudflare Worker validates userId strictly', () => {
-  assert.equal(isValidUserId('ry_2_hinata'), true);
+  assert.equal(isValidUserId('sample_user'), true);
   assert.equal(isValidUserId('user-name.01'), true);
   assert.equal(isValidUserId(''), false);
   assert.equal(isValidUserId('../admin'), false);
@@ -13,27 +13,27 @@ test('Cloudflare Worker validates userId strictly', () => {
 
 test('Cloudflare Worker builds safe Eventernote URLs from userId and year', () => {
   const res = resolveEventernoteTargetUrl(
-    'https://eventrecap-proxy.example.workers.dev/?userId=ry_2_hinata&year=2026&page=1'
+    'https://eventrecap-proxy.example.workers.dev/?userId=sample_user&year=2026&page=1'
   );
   assert.equal(res.ok, true);
   assert.equal(
     res.url,
-    'https://www.eventernote.com/users/ry_2_hinata/events/?year=2026&limit=1000'
+    'https://www.eventernote.com/users/sample_user/events/?year=2026&limit=1000'
   );
 
   const page2 = resolveEventernoteTargetUrl(
-    'https://eventrecap-proxy.example.workers.dev/?userId=ry_2_hinata&year=2025&page=2'
+    'https://eventrecap-proxy.example.workers.dev/?userId=sample_user&year=2025&page=2'
   );
   assert.equal(page2.ok, true);
   assert.equal(
     page2.url,
-    'https://www.eventernote.com/users/ry_2_hinata/events/?year=2025&limit=1000&page=2'
+    'https://www.eventernote.com/users/sample_user/events/?year=2025&limit=1000&page=2'
   );
 });
 
 test('Cloudflare Worker rejects invalid years and SSRF URLs', () => {
   const badYear = resolveEventernoteTargetUrl(
-    'https://eventrecap-proxy.example.workers.dev/?userId=ry_2_hinata&year=1990'
+    'https://eventrecap-proxy.example.workers.dev/?userId=sample_user&year=1990'
   );
   assert.equal(badYear.ok, false);
   assert.equal(badYear.status, 400);

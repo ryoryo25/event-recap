@@ -28,7 +28,7 @@ export function parseEventernoteHtmlInBrowser(
     doc.querySelector('.gb_users_side_profile .desc .name2')?.textContent?.trim() ?? '';
   const titleText = doc.querySelector('title')?.textContent?.trim() ?? '';
 
-  // Also try extracting userId from title ("りょうちゃん/ry_2_hinataの...") if sidebar absent
+  // Also try extracting userId from title ("サンプルユーザー/sample_userの...") if sidebar absent
   let detectedUserId = name1;
   let displayName = name2 || name1;
   if (titleText) {

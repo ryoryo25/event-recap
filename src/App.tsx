@@ -14,35 +14,12 @@ import { StoryPlayer } from './components/StoryPlayer';
 import { DashboardView } from './components/DashboardView';
 import { EventLogView } from './components/EventLogView';
 
-const STORAGE_RECENT_KEY = 'eventrecap_recent_users_v1';
 const DEFAULT_YEAR = 2026;
 const RECAP_STYLE: RecapStyle = 'youtube';
-
-function loadRecentUsers(): string[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_RECENT_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveRecentUser(userId: string): string[] {
-  const next = [userId, ...loadRecentUsers().filter((u) => u !== userId)].slice(0, 6);
-  try {
-    localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage quota errors
-  }
-  return next;
-}
 
 export default function App() {
   const [recap, setRecap] = useState<RecapResponse | null>(null);
   const [viewMode, setViewMode] = useState<RecapViewMode>('story');
-  const [recentUsers, setRecentUsers] = useState<string[]>(() => loadRecentUsers());
   const [lastUserId, setLastUserId] = useState<string>('');
   const [selectedYear, setSelectedYear] = useState<number>(DEFAULT_YEAR);
   const [isLoading, setIsLoading] = useState(false);
@@ -66,7 +43,6 @@ export default function App() {
       setRecap(payload);
       setViewMode('story');
       setEventMonthFilter(null);
-      setRecentUsers(saveRecentUser(payload.profile.userId));
     } catch (error) {
       if (error instanceof StaticHostingFetchError) {
         setNeedsWorkerConfig(true);
@@ -194,7 +170,6 @@ export default function App() {
         <LandingView
           initialUserId={lastUserId}
           selectedYear={selectedYear}
-          recentUsers={recentUsers}
           isLoading={isLoading}
           errorMessage={errorMessage}
           needsWorkerConfig={needsWorkerConfig}

@@ -2,8 +2,8 @@
  * Cloudflare Worker proxy for EventRecap on GitHub Pages.
  *
  * Supports:
- *   GET /?userId=ry_2_hinata&year=2026&page=1   (recommended)
- *   GET /?url=https://www.eventernote.com/users/ry_2_hinata/events/?year=2026&limit=1000
+ *   GET /?userId=sample_user&year=2026&page=1   (recommended)
+ *   GET /?url=https://www.eventernote.com/users/sample_user/events/?year=2026&limit=1000
  *
  * Optional Worker env var:
  *   ALLOWED_ORIGIN (e.g. "https://<your-name>.github.io") — defaults to "*"

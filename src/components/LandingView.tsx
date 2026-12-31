@@ -16,7 +16,6 @@ import { getSavedWorkerUrl, saveWorkerUrl } from '../utils/recapClient';
 interface LandingViewProps {
   initialUserId: string;
   selectedYear: number;
-  recentUsers: string[];
   isLoading: boolean;
   errorMessage: string | null;
   needsWorkerConfig?: boolean;
@@ -28,7 +27,6 @@ const SELECTABLE_YEARS = [2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 
 export function LandingView({
   initialUserId,
   selectedYear,
-  recentUsers,
   isLoading,
   errorMessage,
   needsWorkerConfig = false,
@@ -47,19 +45,12 @@ export function LandingView({
     const cleaned = extractEventernoteUserId(userIdInput);
     if (!cleaned) {
       setValidationError(
-        'イベンターノートのユーザーID（例: ry_2_hinata）またはイベント一覧URLを入力してください。'
+        'イベンターノートのユーザーIDまたはイベント一覧URLを入力してください。'
       );
       return;
     }
     setValidationError(null);
     onGenerate(cleaned, year);
-  };
-
-  const handleQuickUserClick = (targetId: string, targetYear: number) => {
-    setUserIdInput(targetId);
-    setYear(targetYear);
-    setValidationError(null);
-    onGenerate(targetId, targetYear);
   };
 
   const displayError = validationError || errorMessage;
@@ -115,7 +106,7 @@ export function LandingView({
                       setUserIdInput(e.target.value);
                       if (validationError) setValidationError(null);
                     }}
-                    placeholder="例: ry_2_hinata または URLを貼り付け"
+                    placeholder="ユーザーID または URLを入力"
                     autoComplete="username"
                     aria-invalid={Boolean(displayError)}
                     aria-describedby={displayError ? 'form-error-message' : 'user-id-hint'}
@@ -216,41 +207,6 @@ export function LandingView({
                 <span>{isLoading ? 'イベントを集計中...' : 'Recapを作成する'}</span>
                 {!isLoading && <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />}
               </button>
-            </div>
-
-            {/* Quick Try & Recent Users */}
-            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/10 pt-4 text-xs text-zinc-400">
-              <span>すぐ試す:</span>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickUserClick('ry_2_hinata', 2026)}
-                className="font-mono text-zinc-200 underline decoration-zinc-600 underline-offset-4 transition-colors hover:text-white hover:decoration-white"
-              >
-                ry_2_hinata (2026)
-              </button>
-              <span aria-hidden="true" className="text-zinc-600">·</span>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => handleQuickUserClick('ry_2_hinata', 2025)}
-                className="font-mono text-zinc-200 underline decoration-zinc-600 underline-offset-4 transition-colors hover:text-white hover:decoration-white"
-              >
-                ry_2_hinata (2025)
-              </button>
-              {recentUsers.filter((id) => id !== 'ry_2_hinata').slice(0, 3).map((uid) => (
-                <React.Fragment key={uid}>
-                  <span aria-hidden="true" className="text-zinc-600">·</span>
-                  <button
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => handleQuickUserClick(uid, year)}
-                    className="font-mono text-zinc-300 underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-white"
-                  >
-                    @{uid}
-                  </button>
-                </React.Fragment>
-              ))}
             </div>
           </form>
         </div>

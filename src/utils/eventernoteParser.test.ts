@@ -11,8 +11,8 @@ import {
 
 test('buildEventernoteEventsUrl encodes userId cleanly', () => {
   assert.equal(
-    buildEventernoteEventsUrl('ry_2_hinata', 2026),
-    'https://www.eventernote.com/users/ry_2_hinata/events/?year=2026&limit=1000'
+    buildEventernoteEventsUrl('sample_user', 2026),
+    'https://www.eventernote.com/users/sample_user/events/?year=2026&limit=1000'
   );
 });
 
@@ -36,11 +36,11 @@ test('deduplicateEvents removes duplicate entries with same id, date, and title'
 });
 
 test('extractEventernoteUserId handles raw IDs, @handles, and Eventernote URLs', () => {
-  assert.equal(extractEventernoteUserId('ry_2_hinata'), 'ry_2_hinata');
-  assert.equal(extractEventernoteUserId(' @ry_2_hinata '), 'ry_2_hinata');
+  assert.equal(extractEventernoteUserId('sample_user'), 'sample_user');
+  assert.equal(extractEventernoteUserId(' @sample_user '), 'sample_user');
   assert.equal(
-    extractEventernoteUserId('https://www.eventernote.com/users/ry_2_hinata/events?year=2026'),
-    'ry_2_hinata'
+    extractEventernoteUserId('https://www.eventernote.com/users/sample_user/events?year=2026'),
+    'sample_user'
   );
   assert.equal(
     extractEventernoteUserId('eventernote.com/users/test-user_01/events'),
@@ -53,7 +53,7 @@ test('extractEventernoteUserId rejects invalid characters, traversal, and non-Ev
   assert.equal(extractEventernoteUserId('   '), null);
   assert.equal(extractEventernoteUserId('../admin'), null);
   assert.equal(extractEventernoteUserId('foo..bar'), null);
-  assert.equal(extractEventernoteUserId('https://evil.example.com/users/ry_2_hinata/events'), null);
+  assert.equal(extractEventernoteUserId('https://evil.example.com/users/sample_user/events'), null);
   assert.equal(extractEventernoteUserId('http://127.0.0.1/users/admin'), null);
   assert.equal(extractEventernoteUserId('user<script>'), null);
 });
@@ -84,20 +84,20 @@ test('parseEventernoteEventsHtml parses profile, years, and event items accurate
   const sampleHtml = `
     <!doctype html>
     <html>
-      <head><title>りょうちゃん/ry_2_hinataの2026年参加イベント一覧 (2) Eventernote イベンターノート</title></head>
+      <head><title>サンプルユーザー/sample_userの2026年参加イベント一覧 (2) Eventernote イベンターノート</title></head>
       <body>
-        <h2 class="gb_subtitle">ry_2_hinataさんの参加イベント一覧(248件)</h2>
+        <h2 class="gb_subtitle">sample_userさんの参加イベント一覧(248件)</h2>
         <div class="gb_users_side_profile">
           <div class="thumb"><p><img src="https://eventernote.s3.ap-northeast-1.amazonaws.com/images/users/221766/icon_s.jpg" /></p></div>
-          <div class="desc"><h2 class="name1">ry_2_hinata</h2><h3 class="name2">りょうちゃん</h3></div>
+          <div class="desc"><h2 class="name1">sample_user</h2><h3 class="name2">サンプルユーザー</h3></div>
         </div>
         <ul class="gb_actors_list">
           <li><a href="/actors/hinata/1">日向坂46</a></li>
           <li><a href="/actors/notme/2">≠ME</a></li>
         </ul>
         <div class="gb_calendar_score">
-          <a href="/users/ry_2_hinata/events/?year=2026">2026</a>
-          <a href="/users/ry_2_hinata/events/?year=2025">2025</a>
+          <a href="/users/sample_user/events/?year=2026">2026</a>
+          <a href="/users/sample_user/events/?year=2025">2025</a>
         </div>
         <div class="gb_event_list">
           <ul>
@@ -126,9 +126,9 @@ test('parseEventernoteEventsHtml parses profile, years, and event items accurate
     </html>
   `;
 
-  const parsed = parseEventernoteEventsHtml(sampleHtml, 'ry_2_hinata');
-  assert.equal(parsed.profile.userId, 'ry_2_hinata');
-  assert.equal(parsed.profile.displayName, 'りょうちゃん');
+  const parsed = parseEventernoteEventsHtml(sampleHtml, 'sample_user');
+  assert.equal(parsed.profile.userId, 'sample_user');
+  assert.equal(parsed.profile.displayName, 'サンプルユーザー');
   assert.equal(parsed.profile.totalAllTimeEvents, 248);
   assert.deepEqual(parsed.profile.availableYears, [2026, 2025]);
   assert.deepEqual(parsed.profile.favoriteArtists, ['日向坂46', '≠ME']);
