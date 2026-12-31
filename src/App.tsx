@@ -421,6 +421,8 @@ export default function App() {
                   year={recap.year}
                   style={style}
                   initialMonthFilter={eventMonthFilter}
+                  favoriteArtists={recap.profile.favoriteArtists}
+                  topArtists={recap.analytics.topArtists}
                 />
               )}
             </>

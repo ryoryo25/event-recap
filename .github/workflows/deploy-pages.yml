@@ -1,9 +1,12 @@
-name: Deploy EventRecap (Cloudflare Worker + GitHub Pages)
+name: Deploy EventRecap to GitHub Pages
 
 on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'cloudflare-worker/**'
+      - '.github/workflows/deploy-worker.yml'
   workflow_dispatch:
 
 permissions:
@@ -16,10 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy-worker:
+  build:
     runs-on: ubuntu-latest
-    outputs:
-      worker_url: ${{ steps.deploy.outputs.worker_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,47 +30,69 @@ jobs:
         with:
           node-version: 22
 
-      - name: Deploy Cloudflare Worker (if Cloudflare secrets are configured)
-        id: deploy
-        working-directory: cloudflare-worker
+      - name: Resolve Cloudflare Worker URL
+        id: resolve-worker
         env:
+          EXISTING_PROXY_URL: ${{ vars.VITE_CORS_PROXY_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set. Skipping Worker deploy."
-            echo "worker_url=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          node <<'EOF'
+          const fs = require('fs');
+          const outPath = process.env.GITHUB_OUTPUT;
+          const writeOutput = (url) => fs.appendFileSync(outPath, `worker_url=${url}\n`);
 
-          set +e
-          DEPLOY_OUTPUT=$(npx --yes wrangler@4 deploy 2>&1)
-          DEPLOY_STATUS=$?
-          set -e
-          echo "$DEPLOY_OUTPUT"
-          if [ "$DEPLOY_STATUS" -ne 0 ]; then
-            exit "$DEPLOY_STATUS"
-          fi
+          async function main() {
+            const existing = (process.env.EXISTING_PROXY_URL || '').trim();
+            if (existing) {
+              console.log('Using configured VITE_CORS_PROXY_URL repository variable.');
+              writeOutput(existing);
+              return;
+            }
 
-          WORKER_URL=$(printf '%s\n' "$DEPLOY_OUTPUT" | grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' | head -n 1 || true)
-          if [ -z "$WORKER_URL" ]; then
-            echo "Warning: Could not detect workers.dev URL from wrangler output."
-          else
-            echo "Detected Worker URL: $WORKER_URL"
-          fi
-          echo "worker_url=$WORKER_URL" >> "$GITHUB_OUTPUT"
+            const token = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+            const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+            if (!token || !accountId) {
+              console.log('Cloudflare secrets are not set; building without embedded Worker URL.');
+              writeOutput('');
+              return;
+            }
 
-  build:
-    runs-on: ubuntu-latest
-    needs: deploy-worker
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+            const toml = fs.readFileSync('cloudflare-worker/wrangler.toml', 'utf8');
+            const nameMatch = toml.match(/^\s*name\s*=\s*["']([a-zA-Z0-9_-]+)["']/m);
+            const workerName = nameMatch ? nameMatch[1] : '';
+            if (!workerName) {
+              console.log('Warning: Could not read Worker name from cloudflare-worker/wrangler.toml.');
+              writeOutput('');
+              return;
+            }
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+            const res = await fetch(
+              `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/workers/subdomain`,
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            const data = await res.json().catch(() => null);
+            const subdomain =
+              data && data.success && data.result && typeof data.result.subdomain === 'string'
+                ? data.result.subdomain.trim()
+                : '';
+
+            if (!/^[a-zA-Z0-9-]+$/.test(subdomain)) {
+              console.log(`Warning: Could not resolve workers.dev subdomain (HTTP ${res.status}).`);
+              writeOutput('');
+              return;
+            }
+
+            const workerUrl = `https://${workerName}.${subdomain}.workers.dev`;
+            console.log(`Resolved Cloudflare Worker URL: ${workerUrl}`);
+            writeOutput(workerUrl);
+          }
+
+          main().catch((err) => {
+            console.error('Warning: Failed to resolve Cloudflare Worker URL:', err.message);
+            writeOutput('');
+          });
+          EOF
 
       - name: Install dependencies
         run: |
@@ -82,7 +105,7 @@ jobs:
       - name: Build static bundle for GitHub Pages
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_CORS_PROXY_URL: ${{ vars.VITE_CORS_PROXY_URL || needs.deploy-worker.outputs.worker_url }}
+          VITE_CORS_PROXY_URL: ${{ steps.resolve-worker.outputs.worker_url }}
         run: npm run build
 
       - name: Setup Pages

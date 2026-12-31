@@ -28,11 +28,9 @@ PC でコマンドを一切打たず、GitHub にプッシュするだけで **C
 ### ステップ 3: GitHub Pages を有効化してプッシュ
 
 1. GitHub リポジトリの **Settings → Pages** を開き、**Source** で **GitHub Actions** を選択します。
-2. `main` ブランチへプッシュ（または **Actions → Deploy EventRecap (Cloudflare Worker + GitHub Pages) → Run workflow**）すると、
-   1. Cloudflare Worker（`eventrecap-proxy`）の自動デプロイ
-   2. 発行された Worker URL を埋め込んだ静的ビルド
-   3. GitHub Pages への公開
-   まで全自動で完了します。
+2. `main` ブランチへプッシュすると、変更されたファイルに応じて必要なワークフローだけが自動実行されます。
+   - **Cloudflare Worker（`Deploy Cloudflare Worker`）**：`cloudflare-worker/` 配下のファイルに変更があったときのみ自動デプロイされます（初回や手動更新したいときは **Actions → Deploy Cloudflare Worker → Run workflow** から実行できます）。
+   - **GitHub Pages（`Deploy EventRecap to GitHub Pages`）**：フロントエンド等に変更があったときに自動ビルド＆公開され、既存の Worker URL も自動取得して埋め込まれます。
 
 ---
 
