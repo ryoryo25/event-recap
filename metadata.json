@@ -1,6 +1,6 @@
 {
   "name": "EventRecap",
-  "description": "イベンターノートのユーザーIDから、1年間の参加イベントをSpotify・Apple Music・YouTube風の年間Recapストーリー＆ポスターに変換できるWebアプリ。",
+  "description": "イベンターノートのユーザーIDから、1年間の参加イベントをストーリー再生・分析ダッシュボード・参戦履歴一覧・保存用ポスターに変換できるWebアプリ。",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

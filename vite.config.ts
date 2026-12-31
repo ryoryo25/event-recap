@@ -5,6 +5,8 @@ import path from 'path';
 import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
+  const siteUrlRaw = (process.env.VITE_SITE_URL || process.env.APP_URL || '').trim().replace(/\/+$/, '');
+
   return {
     // Use relative asset paths so the static build works both at root (/)
     // and under GitHub Pages repository subpaths (/<repo-name>/).
@@ -12,6 +14,21 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // Converts relative ./og-image.png into an absolute HTTPS URL (required by X/LINE/Discord crawlers)
+      // and injects og:url + canonical link whenever VITE_SITE_URL or APP_URL is available.
+      {
+        name: 'resolve-og-absolute-urls',
+        transformIndexHtml(html: string) {
+          if (!siteUrlRaw || !/^https?:\/\//i.test(siteUrlRaw)) {
+            return html;
+          }
+          const absoluteOgImage = `${siteUrlRaw}/og-image.png`;
+          const canonicalTags = `\n    <link rel="canonical" href="${siteUrlRaw}/" />\n    <meta property="og:url" content="${siteUrlRaw}/" />`;
+          return html
+            .replace(/content="\.\/og-image\.png"/g, `content="${absoluteOgImage}"`)
+            .replace('<meta property="og:type" content="website" />', `<meta property="og:type" content="website" />${canonicalTags}`);
+        },
+      },
       // Copies src/assets into dist/ and prepares GitHub Pages SPA files
       // (404.html fallback + .nojekyll) on production builds.
       {

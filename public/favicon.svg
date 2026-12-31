@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="EventRecap">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#18181B" />
+      <stop offset="100%" stop-color="#09090B" />
+    </linearGradient>
+    <linearGradient id="crimson" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#E11D48" />
+      <stop offset="100%" stop-color="#FF2A42" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#FACC15" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)" stroke="rgba(255,255,255,0.14)" stroke-width="2" />
+  <!-- Top story progress accent -->
+  <rect x="12" y="11" width="16" height="3" rx="1.5" fill="#FF2A42" />
+  <rect x="31" y="11" width="10" height="3" rx="1.5" fill="#FACC15" />
+  <rect x="44" y="11" width="8" height="3" rx="1.5" fill="rgba(255,255,255,0.28)" />
+  <!-- Live equalizer / annual recap bars -->
+  <rect x="12" y="34" width="8" height="19" rx="3" fill="rgba(255,255,255,0.38)" />
+  <rect x="23" y="25" width="8" height="28" rx="3" fill="url(#crimson)" />
+  <rect x="34" y="19" width="8" height="34" rx="3" fill="url(#gold)" />
+  <rect x="45" y="29" width="8" height="24" rx="3" fill="url(#crimson)" />
+</svg>
