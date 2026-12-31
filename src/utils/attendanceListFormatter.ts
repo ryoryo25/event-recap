@@ -1,4 +1,11 @@
 import type { EventernoteEvent, RankedItem } from '../types/recap';
+import {
+  extractConsolidatedEventArtists,
+  findArtistMatchInTitle,
+  getArtistNameVariants,
+  inferGroupStructure,
+  type InferredGroupStructure,
+} from './artistAggregation';
 
 export interface AttendanceFormatOptions {
   /** Wrap group name in square brackets: MM/dd [グループ名] イベント名 */
@@ -11,6 +18,7 @@ export interface GroupResolutionContext {
   favoriteArtists?: string[];
   topArtists?: RankedItem[];
   artistCounts?: Map<string, number>;
+  groupStructure?: InferredGroupStructure;
 }
 
 export interface FormattedAttendanceEntry {
@@ -56,52 +64,68 @@ export function buildArtistCountMap(
 /**
  * Resolves the most likely primary group / artist name for an event.
  * Priority:
- * 1. Artist from event.artists that appears in event.title (earliest position, then longest name)
- * 2. Artist from event.artists that is in favoriteArtists (highest annual count, then favorite order)
- * 3. Artist from event.artists with the highest annual count (then Eventernote listing order)
- * 4. If event.artists is empty, any favoriteArtist mentioned in event.title
+ * 1. Consolidated event artists (collapses individual members into their group on group-wide events)
+ * 2. Artist matching event.title (including base name without parenthetical alias, e.g. "日向坂46(けやき坂46)" matching "日向坂46")
+ * 3. Artist in favoriteArtists (highest annual count, then favorite order)
+ * 4. Artist with the highest annual count (then Eventernote listing order)
+ * 5. If event.artists is empty, any favoriteArtist mentioned in event.title
  */
 export function resolveEventGroupName(
   event: EventernoteEvent,
   context: GroupResolutionContext = {}
 ): string {
-  const { favoriteArtists = [], artistCounts } = context;
-  const titleLower = event.title.toLowerCase();
+  const { favoriteArtists = [], artistCounts, groupStructure } = context;
 
   if (event.artists.length === 0) {
     const titleFavoriteMatches = favoriteArtists
-      .filter((name) => name.trim().length > 0 && titleLower.includes(name.toLowerCase()))
-      .sort((a, b) => {
-        const idxDiff = titleLower.indexOf(a.toLowerCase()) - titleLower.indexOf(b.toLowerCase());
-        return idxDiff !== 0 ? idxDiff : b.length - a.length;
-      });
-    return titleFavoriteMatches[0] ?? '';
+      .map((name) => {
+        const match = findArtistMatchInTitle(event.title, name);
+        return { name, pos: match.pos, matchedLength: match.matchedLength };
+      })
+      .filter((m) => m.pos !== -1)
+      .sort((a, b) => a.pos - b.pos || b.matchedLength - a.matchedLength);
+    return titleFavoriteMatches[0]?.name ?? '';
   }
 
   if (event.artists.length === 1) {
     return event.artists[0];
   }
 
-  // 1. Artists explicitly appearing inside the event title
-  const titleMatches = event.artists
-    .map((name, order) => ({
-      name,
-      order,
-      pos: titleLower.indexOf(name.toLowerCase()),
-    }))
+  const favoriteSet = new Set(favoriteArtists.map((a) => a.trim()).filter(Boolean));
+  const candidateArtists = groupStructure
+    ? extractConsolidatedEventArtists(event, groupStructure, favoriteSet)
+    : event.artists;
+
+  if (candidateArtists.length === 1) {
+    return candidateArtists[0];
+  }
+
+  const pool = candidateArtists.length > 0 ? candidateArtists : event.artists;
+
+  // 1. Artists explicitly appearing inside the event title (matches base name without parenthetical aliases too)
+  const titleMatches = pool
+    .map((name, order) => {
+      const match = findArtistMatchInTitle(event.title, name);
+      return {
+        name,
+        order,
+        pos: match.pos,
+        matchedLength: match.matchedLength,
+      };
+    })
     .filter((m) => m.pos !== -1)
-    .sort((a, b) => a.pos - b.pos || b.name.length - a.name.length || a.order - b.order);
+    .sort((a, b) => a.pos - b.pos || b.matchedLength - a.matchedLength || a.order - b.order);
 
   if (titleMatches.length > 0) {
     return titleMatches[0].name;
   }
 
-  // 2. Favorite artists present in event.artists
+  // 2. Favorite artists present in consolidated candidates
   if (favoriteArtists.length > 0) {
     const favoriteIndex = new Map<string, number>();
     favoriteArtists.forEach((name, idx) => favoriteIndex.set(name, idx));
 
-    const favMatches = event.artists
+    const favMatches = pool
       .filter((name) => favoriteIndex.has(name))
       .sort((a, b) => {
         const countDiff = (artistCounts?.get(b) ?? 0) - (artistCounts?.get(a) ?? 0);
@@ -116,7 +140,7 @@ export function resolveEventGroupName(
 
   // 3. Most frequent artist in the year (groups typically appear across more events than individual members)
   if (artistCounts && artistCounts.size > 0) {
-    const ranked = event.artists
+    const ranked = pool
       .map((name, order) => ({
         name,
         order,
@@ -129,11 +153,12 @@ export function resolveEventGroupName(
     }
   }
 
-  return event.artists[0];
+  return pool[0];
 }
 
 /**
  * Strips a redundant leading group name from an event title (e.g. "日向坂46 新春ライブ" -> "新春ライブ")
+ * including parenthetical group aliases (e.g. group "日向坂46(けやき坂46)" stripping "日向坂46 "),
  * only when followed by whitespace or a clear delimiter, and never leaves the title empty.
  */
 export function stripLeadingGroupFromTitle(title: string, groupName: string): string {
@@ -141,18 +166,29 @@ export function stripLeadingGroupFromTitle(title: string, groupName: string): st
   const trimmedGroup = groupName.trim();
   if (!trimmedTitle || !trimmedGroup) return trimmedTitle;
 
-  if (!trimmedTitle.toLowerCase().startsWith(trimmedGroup.toLowerCase())) {
-    return trimmedTitle;
+  const variants = getArtistNameVariants(trimmedGroup);
+  const prefixes = [variants.raw];
+  if (variants.base !== variants.raw && variants.base.length >= 2) {
+    prefixes.push(variants.base);
   }
 
-  const remainder = trimmedTitle.slice(trimmedGroup.length);
-  // Require a separator right after the group name (space, fullwidth space, colon, dash, slash, dot, etc.)
-  if (!/^[\s\u3000・/／\-–—:：|｜]+/.test(remainder)) {
-    return trimmedTitle;
+  const lowerTitle = trimmedTitle.toLowerCase();
+  for (const prefix of prefixes) {
+    if (!lowerTitle.startsWith(prefix.toLowerCase())) continue;
+
+    const remainder = trimmedTitle.slice(prefix.length);
+    // Require a separator right after the group name (space, fullwidth space, colon, dash, slash, dot, quotes, etc.)
+    if (!/^[\s\u3000・/／\-–—:：|｜『「]/.test(remainder)) {
+      continue;
+    }
+
+    const cleaned = remainder.replace(/^[\s\u3000・/／\-–—:：|｜]+/, '').trim();
+    if (cleaned.length > 0) {
+      return cleaned;
+    }
   }
 
-  const cleaned = remainder.replace(/^[\s\u3000・/／\-–—:：|｜]+/, '').trim();
-  return cleaned.length > 0 ? cleaned : trimmedTitle;
+  return trimmedTitle;
 }
 
 /**
@@ -199,10 +235,13 @@ export function buildAttendanceList(
   options: AttendanceFormatOptions = {}
 ): { entries: FormattedAttendanceEntry[]; text: string } {
   const artistCounts = context.artistCounts ?? buildArtistCountMap(events, context.topArtists);
+  const groupStructure =
+    context.groupStructure ?? inferGroupStructure(events, context.favoriteArtists ?? []);
   const resolvedContext: GroupResolutionContext = {
     favoriteArtists: context.favoriteArtists,
     topArtists: context.topArtists,
     artistCounts,
+    groupStructure,
   };
 
   const entries = events.map((ev) => formatAttendanceEntry(ev, resolvedContext, options));

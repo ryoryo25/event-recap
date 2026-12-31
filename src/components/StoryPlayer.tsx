@@ -313,12 +313,14 @@ export function StoryPlayer({
 
       case 3: {
         const topFive = analytics.topArtists.slice(0, 5);
-        const topCount = Math.max(1, topFive[0]?.count ?? 1);
+        const topCount = Math.max(1, ...topFive.map((a) => a.count));
         return (
           <div key={`slide-3-${style}`} className="animate-slide-reveal flex flex-1 flex-col justify-between">
             <div>
               <p className="text-xs font-medium text-zinc-300">
-                全 {analytics.uniqueArtistsCount}組の中でいちばん会った出演者
+                {analytics.hasFavoriteArtistPriority
+                  ? 'お気に入り登録を優先・グループ公演を集約'
+                  : `全 ${analytics.uniqueArtistsCount}組の中でいちばん会った出演者`}
               </p>
               <h2 className="font-display mt-2 text-2xl font-extrabold text-white">
                 Top Artists {year}
@@ -348,6 +350,16 @@ export function StoryPlayer({
                           >
                             {artist.name}
                           </span>
+                          {artist.isFavorite && (
+                            <span
+                              className="shrink-0 text-[10px] font-bold"
+                              style={{ color: theme.accentHex }}
+                              title="マイページのお気に入り登録"
+                              aria-label="お気に入り"
+                            >
+                              ★
+                            </span>
+                          )}
                         </div>
                         <span className="font-mono text-xs font-bold text-zinc-200 tabular-nums shrink-0">
                           {artist.count}回

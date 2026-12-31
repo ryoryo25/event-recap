@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { EventernoteEvent, RankedItem, RecapStyle } from '../types/recap';
 import { RECAP_THEMES } from '../utils/recapThemes';
+import { inferGroupStructure } from '../utils/artistAggregation';
 import { buildArtistCountMap, buildAttendanceList } from '../utils/attendanceListFormatter';
 
 interface EventLogViewProps {
@@ -48,6 +49,11 @@ export function EventLogView({
     [events, topArtists]
   );
 
+  const groupStructure = useMemo(
+    () => inferGroupStructure(events, favoriteArtists),
+    [events, favoriteArtists]
+  );
+
   const filteredEvents = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = events.filter((ev) => {
@@ -69,10 +75,10 @@ export function EventLogView({
     () =>
       buildAttendanceList(
         filteredEvents,
-        { favoriteArtists, topArtists, artistCounts },
+        { favoriteArtists, topArtists, artistCounts, groupStructure },
         { bracketGroup, deduplicateTitlePrefix }
       ),
-    [filteredEvents, favoriteArtists, topArtists, artistCounts, bracketGroup, deduplicateTitlePrefix]
+    [filteredEvents, favoriteArtists, topArtists, artistCounts, groupStructure, bracketGroup, deduplicateTitlePrefix]
   );
 
   const activeListText = isEditingText && customText !== null ? customText : generatedListText;

@@ -27,13 +27,19 @@ export function DashboardView({
     recap.analytics.peakMonth?.month ?? null
   );
   const [posterFormat, setPosterFormat] = useState<PosterFormat>('story');
+  const [artistSortMode, setArtistSortMode] = useState<'favorite' | 'count'>('favorite');
 
   const theme = RECAP_THEMES[style];
   const { profile, year, analytics, events } = recap;
 
+  const displayedTopArtists =
+    artistSortMode === 'count' && analytics.topArtistsByCount && analytics.topArtistsByCount.length > 0
+      ? analytics.topArtistsByCount.slice(0, 10)
+      : analytics.topArtists.slice(0, 10);
+
   const maxMonthCount = Math.max(1, ...analytics.monthlyCounts.map((m) => m.count));
   const maxWeekdayCount = Math.max(1, ...analytics.weekdayDistribution.map((w) => w.count));
-  const topArtistMax = Math.max(1, analytics.topArtists[0]?.count ?? 1);
+  const topArtistMax = Math.max(1, ...displayedTopArtists.map((a) => a.count));
   const topVenueMax = Math.max(1, analytics.topVenues[0]?.count ?? 1);
 
   const activeMonthEvents =
@@ -307,17 +313,57 @@ export function DashboardView({
       {/* Top 10 Artists & Top 10 Venues */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-2xl border border-white/10 bg-zinc-950 p-6">
-          <div className="flex items-baseline justify-between">
-            <h3 className="font-display text-lg font-bold text-white">最多出演者 TOP 10</h3>
-            <span className="font-mono text-xs text-zinc-400 tabular-nums">
-              全 {analytics.uniqueArtistsCount}組
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-lg font-bold text-white">最多出演者 TOP 10</h3>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {analytics.hasFavoriteArtistPriority
+                  ? '★ お気に入り優先 · グループ公演はグループ名で集約'
+                  : `全 ${analytics.uniqueArtistsCount}組（グループ公演はグループ名で集約）`}
+              </p>
+            </div>
+            {analytics.hasFavoriteArtistPriority && analytics.topArtistsByCount ? (
+              <div
+                role="group"
+                aria-label="出演者ランキングの並び順"
+                className="inline-flex rounded-lg border border-white/10 bg-zinc-900 p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setArtistSortMode('favorite')}
+                  aria-pressed={artistSortMode === 'favorite'}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    artistSortMode === 'favorite'
+                      ? 'bg-white text-zinc-950'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  お気に入り優先
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArtistSortMode('count')}
+                  aria-pressed={artistSortMode === 'count'}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    artistSortMode === 'count'
+                      ? 'bg-white text-zinc-950'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  回数順
+                </button>
+              </div>
+            ) : (
+              <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                全 {analytics.uniqueArtistsCount}組
+              </span>
+            )}
           </div>
           <div className="mt-5 space-y-3.5">
-            {analytics.topArtists.slice(0, 10).map((artist, idx) => (
+            {displayedTopArtists.map((artist, idx) => (
               <div key={artist.name} className="space-y-1">
                 <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <div className="flex items-baseline gap-2.5 min-w-0">
+                  <div className="flex items-baseline gap-2 min-w-0">
                     <span
                       className="font-mono text-xs font-bold tabular-nums w-6 shrink-0"
                       style={{ color: idx < 3 ? theme.accentHex : '#71717a' }}
@@ -325,6 +371,16 @@ export function DashboardView({
                       {String(idx + 1).padStart(2, '0')}
                     </span>
                     <span className="truncate font-medium text-zinc-100">{artist.name}</span>
+                    {artist.isFavorite && (
+                      <span
+                        className="shrink-0 text-[11px] font-bold"
+                        style={{ color: theme.accentHex }}
+                        title="マイページのお気に入り登録"
+                        aria-label="お気に入り"
+                      >
+                        ★
+                      </span>
+                    )}
                   </div>
                   <span className="font-mono text-xs text-zinc-300 tabular-nums shrink-0">
                     {artist.count}回 ({artist.percentage}%)
@@ -341,7 +397,7 @@ export function DashboardView({
                 </div>
               </div>
             ))}
-            {analytics.topArtists.length === 0 && (
+            {displayedTopArtists.length === 0 && (
               <p className="text-sm text-zinc-500">出演者データがありません。</p>
             )}
           </div>

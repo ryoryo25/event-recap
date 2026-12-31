@@ -35,6 +35,7 @@ export interface RankedItem {
   name: string;
   count: number;
   percentage: number;
+  isFavorite?: boolean;
 }
 
 export interface MonthlyMetric {
@@ -69,6 +70,8 @@ export interface RecapAnalytics {
   monthlyCounts: MonthlyMetric[];
   peakMonth: MonthlyMetric | null;
   topArtists: RankedItem[];
+  topArtistsByCount?: RankedItem[];
+  hasFavoriteArtistPriority?: boolean;
   uniqueArtistsCount: number;
   topVenues: RankedItem[];
   uniqueVenuesCount: number;

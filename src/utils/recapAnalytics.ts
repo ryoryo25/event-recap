@@ -7,6 +7,7 @@ import type {
   RecapAnalytics,
   WeekdayMetric,
 } from '../types/recap';
+import { aggregateArtists } from './artistAggregation';
 
 const WEEKDAYS_ORDER = ['月', '火', '水', '木', '金', '土', '日'];
 const DEFAULT_FALLBACK_EVENT_MINUTES = 150; // 2.5h estimate when end time is not listed on Eventernote
@@ -235,8 +236,8 @@ export function computeRecapAnalytics(
       ? monthBuckets.reduce((best, cur) => (cur.count > best.count ? cur : best), monthBuckets[0])
       : null;
 
-  // Artists & Venues counts
-  const artistCounts = new Map<string, number>();
+  // Artists (group-event consolidated & favorite-prioritized) & Venues counts
+  const artistAgg = aggregateArtists(yearEvents, profile.favoriteArtists, totalEvents, 15);
   const venueCounts = new Map<string, number>();
   const weekdayCounts = new Map<string, number>(WEEKDAYS_ORDER.map((w) => [w, 0]));
   const eventsByDate = new Map<string, EventernoteEvent[]>();
@@ -245,9 +246,6 @@ export function computeRecapAnalytics(
   let nighttimeEventsCount = 0;
 
   for (const ev of yearEvents) {
-    for (const artist of ev.artists) {
-      artistCounts.set(artist, (artistCounts.get(artist) ?? 0) + 1);
-    }
     if (ev.venue && ev.venue !== '会場未設定') {
       venueCounts.set(ev.venue, (venueCounts.get(ev.venue) ?? 0) + 1);
     }
@@ -269,7 +267,7 @@ export function computeRecapAnalytics(
     }
   }
 
-  const topArtists = buildRanking(artistCounts, totalEvents, 15);
+  const topArtists = artistAgg.topArtists;
   const topVenues = buildRanking(venueCounts, totalEvents, 15);
 
   const weekdayDistribution: WeekdayMetric[] = WEEKDAYS_ORDER.map((weekday) => ({
@@ -328,7 +326,7 @@ export function computeRecapAnalytics(
     topArtist: topArtists[0] ?? null,
     topVenue: topVenues[0] ?? null,
     uniqueVenuesCount: venueCounts.size,
-    uniqueArtistsCount: artistCounts.size,
+    uniqueArtistsCount: artistAgg.uniqueArtistsCount,
     multiEventDaysCount,
     activeMonthsCount,
   });
@@ -345,7 +343,9 @@ export function computeRecapAnalytics(
     monthlyCounts: monthBuckets,
     peakMonth,
     topArtists,
-    uniqueArtistsCount: artistCounts.size,
+    topArtistsByCount: artistAgg.topArtistsByCount,
+    hasFavoriteArtistPriority: artistAgg.hasFavoriteArtistPriority,
+    uniqueArtistsCount: artistAgg.uniqueArtistsCount,
     topVenues,
     uniqueVenuesCount: venueCounts.size,
     weekdayDistribution,
