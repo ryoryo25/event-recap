@@ -175,8 +175,11 @@ export function StoryPlayer({
               </div>
               <button
                 type="button"
-                onClick={goNext}
-                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all ${theme.buttonClass}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goNext();
+                }}
+                className={`pointer-events-auto relative z-30 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all ${theme.buttonClass}`}
               >
                 <span>振り返りをはじめる</span>
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -634,11 +637,14 @@ export function StoryPlayer({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
+            <div className="pointer-events-auto relative z-30 grid grid-cols-2 gap-2.5 pt-2">
               <button
                 type="button"
                 disabled={isExporting}
-                onClick={() => onExportPng('story')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onExportPng('story');
+                }}
                 className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all whitespace-nowrap ${theme.buttonClass}`}
               >
                 <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -646,7 +652,10 @@ export function StoryPlayer({
               </button>
               <button
                 type="button"
-                onClick={onCopyShareText}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopyShareText();
+                }}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-white/15 whitespace-nowrap"
               >
                 {copiedShare ? (
@@ -695,7 +704,7 @@ export function StoryPlayer({
             {slideIndex > 0 && renderSlideGraphicDecoration()}
 
             {/* Top Progress Segments */}
-            <div className="relative z-20 mb-4 flex items-center gap-1.5" role="tablist" aria-label="スライド進行状況">
+            <div className="relative z-30 mb-4 flex items-center gap-1.5" role="tablist" aria-label="スライド進行状況">
               {SLIDE_META.map((slide, idx) => (
                 <button
                   key={slide.id}
@@ -719,8 +728,26 @@ export function StoryPlayer({
               ))}
             </div>
 
-            {/* Active Slide Content */}
-            <div className="relative z-20 flex flex-1 flex-col">{renderSlideBody()}</div>
+            {/* Instagram Stories style left/right tap zones */}
+            <button
+              type="button"
+              onClick={goPrev}
+              disabled={slideIndex === 0}
+              aria-label="前のスライドに戻る"
+              className="absolute inset-y-0 left-0 top-12 z-10 w-1/2 cursor-pointer bg-transparent transition-colors active:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 disabled:cursor-default"
+            />
+            <button
+              type="button"
+              onClick={goNext}
+              disabled={slideIndex === totalSlides - 1}
+              aria-label="次のスライドに進む"
+              className="absolute inset-y-0 right-0 top-12 z-10 w-1/2 cursor-pointer bg-transparent transition-colors active:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 disabled:cursor-default"
+            />
+
+            {/* Active Slide Content (passes taps through to left/right zones except explicit buttons) */}
+            <div className="pointer-events-none relative z-20 flex flex-1 flex-col select-none">
+              {renderSlideBody()}
+            </div>
           </div>
 
           {/* Story Controls Bar */}
@@ -825,7 +852,7 @@ export function StoryPlayer({
               })}
             </div>
             <p className="mt-4 text-xs text-zinc-500">
-              キーボード操作: ← / → でスライド切替 · Space で自動再生の開始・停止
+              カード左右タップ・キーボード（← / →）でスライド切替 · Space で自動再生の開始・停止
             </p>
           </div>
 
@@ -835,7 +862,7 @@ export function StoryPlayer({
               ポスター画像を保存してシェア
             </h3>
             <p className="mt-1.5 text-sm text-zinc-400">
-              現在のスタイル（{theme.label}）で高解像度PNGポスターを書き出せます。
+              高解像度PNGポスターを書き出せます。
             </p>
             <div className="mt-5 flex flex-wrap gap-3">
               <button

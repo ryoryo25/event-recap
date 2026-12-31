@@ -393,7 +393,7 @@ export function DashboardView({
       <div className="rounded-2xl border border-white/10 bg-zinc-950 p-6 sm:p-8">
         <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
           <div>
-            <p className="font-mono text-xs text-zinc-400">SHARE STUDIO · {theme.label}</p>
+            <p className="font-mono text-xs text-zinc-400">SHARE STUDIO</p>
             <h3 className="font-display mt-1 text-2xl font-extrabold text-white">
               高解像度 Recap ポスターを書き出す
             </h3>

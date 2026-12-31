@@ -208,6 +208,6 @@ export async function fetchRecapWithStaticFallback(
   }
 
   throw new StaticHostingFetchError(
-    'GitHub Pages などの静的環境では Cloudflare Worker URL（VITE_CORS_PROXY_URL）を設定するか、「HTMLから作成」タブをご利用ください。'
+    'GitHub Pages などの静的環境では Cloudflare Worker URL（VITE_CORS_PROXY_URL）を設定してください。'
   );
 }

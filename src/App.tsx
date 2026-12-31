@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Calendar, ListMusic, Loader2, PlaySquare } from 'lucide-react';
+import { BarChart3, Calendar, ListMusic, Loader2, PlaySquare, Search } from 'lucide-react';
 import type { RecapResponse, RecapStyle, RecapViewMode } from './types/recap';
 import { buildDemoRecapResponse } from './data/demoRecapData';
-import { RECAP_STYLE_LIST, RECAP_THEMES, buildShareText } from './utils/recapThemes';
+import { RECAP_THEMES, buildShareText } from './utils/recapThemes';
 import { exportRecapPosterPng, type PosterFormat } from './utils/posterCanvas';
-import { buildRecapFromHtmlInBrowser } from './utils/eventernoteBrowserParser';
 import {
   fetchRecapWithStaticFallback,
   StaticHostingFetchError,
@@ -16,8 +15,8 @@ import { DashboardView } from './components/DashboardView';
 import { EventLogView } from './components/EventLogView';
 
 const STORAGE_RECENT_KEY = 'eventrecap_recent_users_v1';
-const STORAGE_STYLE_KEY = 'eventrecap_style_v1';
 const DEFAULT_YEAR = 2026;
+const RECAP_STYLE: RecapStyle = 'youtube';
 
 function loadRecentUsers(): string[] {
   try {
@@ -40,21 +39,8 @@ function saveRecentUser(userId: string): string[] {
   return next;
 }
 
-function loadSavedStyle(): RecapStyle {
-  try {
-    const saved = localStorage.getItem(STORAGE_STYLE_KEY);
-    if (saved === 'wrapped' || saved === 'replay' || saved === 'youtube') {
-      return saved;
-    }
-  } catch {
-    // ignore
-  }
-  return 'wrapped';
-}
-
 export default function App() {
   const [recap, setRecap] = useState<RecapResponse | null>(null);
-  const [style, setStyle] = useState<RecapStyle>(() => loadSavedStyle());
   const [viewMode, setViewMode] = useState<RecapViewMode>('story');
   const [recentUsers, setRecentUsers] = useState<string[]>(() => loadRecentUsers());
   const [lastUserId, setLastUserId] = useState<string>('');
@@ -62,25 +48,16 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [suggestHtmlImport, setSuggestHtmlImport] = useState(false);
+  const [needsWorkerConfig, setNeedsWorkerConfig] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [eventMonthFilter, setEventMonthFilter] = useState<number | null>(null);
-
-  const handleSelectStyle = (nextStyle: RecapStyle) => {
-    setStyle(nextStyle);
-    try {
-      localStorage.setItem(STORAGE_STYLE_KEY, nextStyle);
-    } catch {
-      // ignore
-    }
-  };
 
   const fetchRecap = useCallback(async (userId: string, year: number) => {
     setIsLoading(true);
     setLoadingLabel(`@${userId} の ${year}年 イベント情報をイベンターノートから集計中...`);
     setErrorMessage(null);
-    setSuggestHtmlImport(false);
+    setNeedsWorkerConfig(false);
     setLastUserId(userId);
     setSelectedYear(year);
 
@@ -92,7 +69,7 @@ export default function App() {
       setRecentUsers(saveRecentUser(payload.profile.userId));
     } catch (error) {
       if (error instanceof StaticHostingFetchError) {
-        setSuggestHtmlImport(true);
+        setNeedsWorkerConfig(true);
         setErrorMessage(error.message);
       } else {
         setErrorMessage(
@@ -107,38 +84,7 @@ export default function App() {
     }
   }, []);
 
-  const handleImportHtml = useCallback(
-    (html: string, year: number, fallbackUserId?: string) => {
-      setErrorMessage(null);
-      setSuggestHtmlImport(false);
-      try {
-        const payload = buildRecapFromHtmlInBrowser(html, year, fallbackUserId);
-        setRecap(payload);
-        setSelectedYear(payload.year);
-        setLastUserId(payload.profile.userId);
-        setViewMode('story');
-        setEventMonthFilter(null);
-        setRecentUsers(saveRecentUser(payload.profile.userId));
-      } catch (error) {
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : 'HTMLの解析に失敗しました。イベンターノートの参加イベント一覧ページかご確認ください。'
-        );
-      }
-    },
-    []
-  );
-
-  const handleTryDemo = useCallback((year: number = DEFAULT_YEAR) => {
-    setErrorMessage(null);
-    setSelectedYear(year);
-    setRecap(buildDemoRecapResponse(year));
-    setViewMode('story');
-    setEventMonthFilter(null);
-  }, []);
-
-  // Support ?autostart=1 or ?user=...&year=... for direct linking & testability
+  // Support ?user=...&year=... for direct linking (and ?autostart=1 for automated checks)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const autostart = params.get('autostart');
@@ -149,15 +95,18 @@ export default function App() {
     if (urlUser) {
       fetchRecap(urlUser, validYear);
     } else if (autostart === '1') {
-      handleTryDemo(validYear);
+      setSelectedYear(validYear);
+      setRecap(buildDemoRecapResponse(validYear));
+      setViewMode('story');
+      setEventMonthFilter(null);
     }
-  }, [fetchRecap, handleTryDemo]);
+  }, [fetchRecap]);
 
   const handleExportPng = async (format: PosterFormat = 'story') => {
     if (!recap) return;
     setIsExporting(true);
     try {
-      await exportRecapPosterPng(recap, style, format);
+      await exportRecapPosterPng(recap, RECAP_STYLE, format);
     } finally {
       setIsExporting(false);
     }
@@ -171,7 +120,6 @@ export default function App() {
       setCopiedShare(true);
       window.setTimeout(() => setCopiedShare(false), 2500);
     } catch {
-      // Fallback copy via textarea
       const el = document.createElement('textarea');
       el.value = text;
       el.style.position = 'fixed';
@@ -199,11 +147,12 @@ export default function App() {
   const handleResetHome = () => {
     setRecap(null);
     setErrorMessage(null);
+    setNeedsWorkerConfig(false);
     setViewMode('story');
     setEventMonthFilter(null);
   };
 
-  const activeTheme = RECAP_THEMES[style];
+  const activeTheme = RECAP_THEMES[RECAP_STYLE];
 
   const availableYearsForSelector = recap
     ? Array.from(
@@ -218,24 +167,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col">
-      <Header
-        hasRecap={Boolean(recap)}
-        viewMode={viewMode}
-        style={style}
-        onChangeView={(mode) => {
-          setViewMode(mode);
-          if (mode !== 'events') setEventMonthFilter(null);
-        }}
-        onResetHome={handleResetHome}
-        onPrimaryAction={() => {
-          if (recap) {
-            handleExportPng('story');
-          } else {
-            handleTryDemo(selectedYear);
-          }
-        }}
-        isExporting={isExporting}
-      />
+      <Header onResetHome={handleResetHome} />
 
       {/* Fullscreen Loading Overlay when fetching */}
       {isLoading && (
@@ -262,21 +194,17 @@ export default function App() {
         <LandingView
           initialUserId={lastUserId}
           selectedYear={selectedYear}
-          selectedStyle={style}
           recentUsers={recentUsers}
           isLoading={isLoading}
           errorMessage={errorMessage}
-          suggestHtmlImport={suggestHtmlImport}
-          onSelectStyle={handleSelectStyle}
+          needsWorkerConfig={needsWorkerConfig}
           onGenerate={fetchRecap}
-          onImportHtml={handleImportHtml}
-          onTryDemo={handleTryDemo}
         />
       ) : (
         <main className="flex-1 pb-24 md:pb-16">
-          {/* Workspace Sub-Toolbar: User Info, Year Switcher, Style Switcher */}
+          {/* Workspace Sub-Toolbar: User Info, Year Switcher, Desktop View Tabs */}
           <div className="border-b border-white/10 bg-zinc-950/80">
-            <div className="mx-auto flex max-w-6xl flex-col gap-2.5 px-4 py-2.5 sm:gap-3 sm:px-6 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+            <div className="mx-auto flex max-w-6xl flex-col gap-2.5 px-4 py-2.5 sm:gap-3 sm:px-6 sm:py-3.5 md:flex-row md:items-center md:justify-between lg:px-8">
               {/* Left: User identity & year selector */}
               <div className="flex items-center justify-between gap-3 sm:justify-start sm:gap-4">
                 <div className="min-w-0">
@@ -287,9 +215,6 @@ export default function App() {
                     <span className="font-mono text-xs text-zinc-400 truncate">
                       @{recap.profile.userId}
                     </span>
-                    {recap.isDemo && (
-                      <span className="text-xs font-medium text-amber-400 shrink-0">· デモ</span>
-                    )}
                   </div>
                   <p className="text-xs text-zinc-400 tabular-nums">
                     {recap.year}年 · {recap.analytics.totalEvents}イベント · 推定{' '}
@@ -320,30 +245,58 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Right: Style switcher */}
-              <div className="flex items-center gap-3">
-                <div
-                  role="group"
-                  aria-label="Recapスタイル切替"
-                  className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto rounded-xl border border-white/10 bg-zinc-900 p-1"
+              {/* Right: Desktop Workspace Navigation */}
+              <div className="hidden md:flex items-center gap-2.5">
+                <nav
+                  aria-label="表示切替"
+                  className="inline-flex rounded-xl border border-white/10 bg-zinc-900 p-1"
                 >
-                  {RECAP_STYLE_LIST.map((item) => {
-                    const active = item.id === style;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleSelectStyle(item.id)}
-                        aria-pressed={active}
-                        className={`min-h-[34px] rounded-lg px-2.5 sm:px-3 text-xs font-semibold transition-all whitespace-nowrap ${
-                          active ? 'bg-white text-zinc-950' : 'text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {item.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('story');
+                      setEventMonthFilter(null);
+                    }}
+                    aria-pressed={viewMode === 'story'}
+                    className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition-all whitespace-nowrap ${
+                      viewMode === 'story' ? 'bg-white text-zinc-950' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    ストーリー再生
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('dashboard');
+                      setEventMonthFilter(null);
+                    }}
+                    aria-pressed={viewMode === 'dashboard'}
+                    className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition-all whitespace-nowrap ${
+                      viewMode === 'dashboard' ? 'bg-white text-zinc-950' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    ダッシュボード
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('events')}
+                    aria-pressed={viewMode === 'events'}
+                    className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition-all whitespace-nowrap ${
+                      viewMode === 'events' ? 'bg-white text-zinc-950' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    参加イベント一覧
+                  </button>
+                </nav>
+
+                <button
+                  type="button"
+                  onClick={handleResetHome}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 text-xs font-semibold text-zinc-300 transition-colors hover:border-white/25 hover:text-white whitespace-nowrap"
+                >
+                  <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>別ユーザー</span>
+                </button>
               </div>
             </div>
           </div>
@@ -391,7 +344,7 @@ export default function App() {
               {viewMode === 'story' && (
                 <StoryPlayer
                   recap={recap}
-                  style={style}
+                  style={RECAP_STYLE}
                   onExportPng={handleExportPng}
                   onCopyShareText={handleCopyShareText}
                   copiedShare={copiedShare}
@@ -402,7 +355,7 @@ export default function App() {
               {viewMode === 'dashboard' && (
                 <DashboardView
                   recap={recap}
-                  style={style}
+                  style={RECAP_STYLE}
                   onExportPng={handleExportPng}
                   onCopyShareText={handleCopyShareText}
                   copiedShare={copiedShare}
@@ -419,7 +372,7 @@ export default function App() {
                   key={`${recap.profile.userId}-${recap.year}-${eventMonthFilter ?? 'all'}`}
                   events={recap.events}
                   year={recap.year}
-                  style={style}
+                  style={RECAP_STYLE}
                   initialMonthFilter={eventMonthFilter}
                   favoriteArtists={recap.profile.favoriteArtists}
                   topArtists={recap.analytics.topArtists}
@@ -428,7 +381,7 @@ export default function App() {
             </>
           )}
 
-          {/* Mobile Bottom Navigation Bar (compact h-14, keeps total sticky <= 15% of 844px mobile viewport) */}
+          {/* Mobile Bottom Navigation Bar */}
           <nav
             aria-label="モバイル表示切替"
             className="fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#09090B]/95 backdrop-blur-md md:hidden"
