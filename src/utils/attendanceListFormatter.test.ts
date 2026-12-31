@@ -6,8 +6,10 @@ import {
   formatAttendanceEntry,
   formatMonthDay,
   resolveEventGroupName,
+  resolveEventGroupNames,
   stripLeadingGroupFromTitle,
 } from './attendanceListFormatter';
+import { inferGroupStructure } from './artistAggregation';
 
 function makeEvent(partial: Partial<EventernoteEvent>): EventernoteEvent {
   return {
@@ -57,6 +59,112 @@ test('resolveEventGroupName falls back to favorite/most-frequent group when titl
     }),
     '日向坂46'
   );
+});
+
+test('resolveEventGroupNames extracts multiple groups from joint live titles including fullwidth/halfwidth variants', () => {
+  const jointLive = makeEvent({
+    id: '10',
+    month: 1,
+    day: 24,
+    date: '2026-01-24',
+    title: 'LAWSON 50th Anniversary presents ＝LOVE・≠ME・≒JOY Special LIVE',
+    artists: ['=LOVE', '≠ME', '≒JOY', '大谷映美里', '冨田菜々風', '逢田珠里依'],
+  });
+
+  const groups = resolveEventGroupNames(jointLive, {
+    favoriteArtists: ['≠ME', '≒JOY'],
+  });
+  assert.deepEqual(groups, ['=LOVE', '≠ME', '≒JOY']);
+
+  const entry = formatAttendanceEntry(jointLive, {
+    favoriteArtists: ['≠ME', '≒JOY'],
+  });
+  assert.deepEqual(entry.groupNames, ['=LOVE', '≠ME', '≒JOY']);
+  assert.equal(entry.groupName, '=LOVE / ≠ME / ≒JOY');
+  assert.equal(
+    entry.line,
+    '01/24 =LOVE / ≠ME / ≒JOY LAWSON 50th Anniversary presents ＝LOVE・≠ME・≒JOY Special LIVE'
+  );
+
+  const singleOnly = formatAttendanceEntry(
+    jointLive,
+    { favoriteArtists: ['≠ME', '≒JOY'] },
+    { multiGroup: false }
+  );
+  assert.deepEqual(singleOnly.groupNames, ['=LOVE']);
+  assert.equal(singleOnly.groupName, '=LOVE');
+});
+
+test('resolveEventGroupNames extracts multiple favorite groups on large festivals without dumping unrelated acts', () => {
+  const events: EventernoteEvent[] = [
+    makeEvent({
+      id: '1',
+      title: '≠ME ツアー 昼',
+      artists: ['≠ME', '冨田菜々風', '蟹沢萌子'],
+    }),
+    makeEvent({
+      id: '2',
+      title: '≠ME ツアー 夜',
+      artists: ['≠ME', '冨田菜々風', '蟹沢萌子'],
+    }),
+    makeEvent({
+      id: '3',
+      title: '≒JOY ツアー 昼',
+      artists: ['≒JOY', '逢田珠里依', '天野香乃愛'],
+    }),
+    makeEvent({
+      id: '4',
+      title: '≒JOY ツアー 夜',
+      artists: ['≒JOY', '逢田珠里依', '天野香乃愛'],
+    }),
+    makeEvent({
+      id: '5',
+      month: 8,
+      day: 8,
+      date: '2026-08-08',
+      title: 'LuckyFes’26 DAY1',
+      artists: [
+        'ロックバンドA',
+        'ロックバンドB',
+        'ロックバンドC',
+        '≒JOY',
+        '逢田珠里依',
+        '≠ME',
+        '冨田菜々風',
+        'アイドルD',
+      ],
+    }),
+  ];
+
+  const favoriteArtists = ['≠ME', '≒JOY', '冨田菜々風'];
+  const groupStructure = inferGroupStructure(events, favoriteArtists);
+  const artistCounts = new Map([
+    ['≠ME', 3],
+    ['≒JOY', 3],
+    ['ロックバンドA', 1],
+  ]);
+
+  const festivalGroups = resolveEventGroupNames(events[4], {
+    favoriteArtists,
+    artistCounts,
+    groupStructure,
+  });
+  assert.deepEqual(festivalGroups, ['≠ME', '≒JOY']);
+
+  // Solo group tour still collapses members to just the single group name
+  const soloTourGroups = resolveEventGroupNames(events[0], {
+    favoriteArtists,
+    artistCounts,
+    groupStructure,
+  });
+  assert.deepEqual(soloTourGroups, ['≠ME']);
+
+  const bracketed = formatAttendanceEntry(
+    events[4],
+    { favoriteArtists, artistCounts, groupStructure },
+    { bracketGroup: true }
+  );
+  assert.equal(bracketed.line, '08/08 [≠ME / ≒JOY] LuckyFes’26 DAY1');
 });
 
 test('stripLeadingGroupFromTitle removes duplicate leading group name safely', () => {

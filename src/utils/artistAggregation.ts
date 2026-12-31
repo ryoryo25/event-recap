@@ -81,7 +81,7 @@ export function findArtistMatchInTitle(
   title: string,
   artistName: string
 ): { pos: number; matchedLength: number } {
-  const titleLower = title.toLowerCase();
+  const titleNorm = title.normalize('NFKC').toLowerCase();
   const variants = getArtistNameVariants(artistName);
 
   const candidates = [variants.raw];
@@ -93,12 +93,13 @@ export function findArtistMatchInTitle(
   let bestLen = 0;
 
   for (const candidate of candidates) {
-    if (candidate.length < 2) continue;
-    const pos = titleLower.indexOf(candidate.toLowerCase());
+    const candNorm = candidate.normalize('NFKC').toLowerCase();
+    if (candNorm.length < 2) continue;
+    const pos = titleNorm.indexOf(candNorm);
     if (pos !== -1) {
-      if (bestPos === -1 || pos < bestPos || (pos === bestPos && candidate.length > bestLen)) {
+      if (bestPos === -1 || pos < bestPos || (pos === bestPos && candNorm.length > bestLen)) {
         bestPos = pos;
-        bestLen = candidate.length;
+        bestLen = candNorm.length;
       }
     }
   }

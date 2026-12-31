@@ -8,10 +8,16 @@ import {
 } from './artistAggregation';
 
 export interface AttendanceFormatOptions {
-  /** Wrap group name in square brackets: MM/dd [グループ名] イベント名 */
+  /** Wrap group name(s) in square brackets: MM/dd [グループ名] イベント名 */
   bracketGroup?: boolean;
-  /** Strip redundant leading group name from the event title when it already starts with the group name */
+  /** Strip redundant leading group name from the event title when it already starts with the single group name */
   deduplicateTitlePrefix?: boolean;
+  /** Include multiple groups/artists for joint lives & multi-group festivals (defaults to true) */
+  multiGroup?: boolean;
+  /** Maximum number of groups to display when multiGroup is enabled (defaults to 5) */
+  maxGroups?: number;
+  /** Separator used between multiple groups (defaults to ' / ') */
+  groupSeparator?: string;
 }
 
 export interface GroupResolutionContext {
@@ -24,10 +30,16 @@ export interface GroupResolutionContext {
 export interface FormattedAttendanceEntry {
   event: EventernoteEvent;
   mmdd: string;
+  /** Resolved list of group/artist names (1 or more when multiGroup is enabled) */
+  groupNames: string[];
+  /** Joined display string for the group column (e.g. "櫻坂46 / 日向坂46(けやき坂46)") */
   groupName: string;
   displayTitle: string;
   line: string;
 }
+
+const DEFAULT_MAX_MULTI_GROUPS = 5;
+const DEFAULT_GROUP_SEPARATOR = ' / ';
 
 /**
  * Formats month and day as zero-padded MM/dd (e.g. 01/11, 12/25).
@@ -61,19 +73,74 @@ export function buildArtistCountMap(
   return counts;
 }
 
+function buildFavoriteLookup(
+  favoriteArtists: string[],
+  groupStructure?: InferredGroupStructure
+): Map<string, number> {
+  const favoriteIndex = new Map<string, number>();
+  const normalized = favoriteArtists.map((a) => a.trim()).filter(Boolean);
+  normalized.forEach((name, idx) => {
+    if (!favoriteIndex.has(name)) {
+      favoriteIndex.set(name, idx);
+    }
+  });
+
+  if (groupStructure) {
+    // Inherit favorite status for parent groups when the user favorited one of their members
+    for (const [groupName, members] of groupStructure.groupToMembers.entries()) {
+      if (favoriteIndex.has(groupName)) continue;
+      let bestMemberIdx = Number.POSITIVE_INFINITY;
+      for (const m of members) {
+        const idx = favoriteIndex.get(m);
+        if (idx !== undefined && idx < bestMemberIdx) {
+          bestMemberIdx = idx;
+        }
+      }
+      if (Number.isFinite(bestMemberIdx)) {
+        favoriteIndex.set(groupName, normalized.length + bestMemberIdx);
+      }
+    }
+  }
+
+  return favoriteIndex;
+}
+
+function getFavoriteOrderForArtist(
+  artist: string,
+  favoriteIndex: Map<string, number>
+): number | undefined {
+  const direct = favoriteIndex.get(artist);
+  if (direct !== undefined) return direct;
+
+  const baseNorm = getArtistNameVariants(artist).base.normalize('NFKC').toLowerCase();
+  for (const [favName, idx] of favoriteIndex.entries()) {
+    if (getArtistNameVariants(favName).base.normalize('NFKC').toLowerCase() === baseNorm) {
+      return idx;
+    }
+  }
+  return undefined;
+}
+
 /**
- * Resolves the most likely primary group / artist name for an event.
+ * Resolves one or more primary group / artist names for an event.
+ *
  * Priority:
- * 1. Consolidated event artists (collapses individual members into their group on group-wide events)
- * 2. Artist matching event.title (including base name without parenthetical alias, e.g. "日向坂46(けやき坂46)" matching "日向坂46")
- * 3. Artist in favoriteArtists (highest annual count, then favorite order)
- * 4. Artist with the highest annual count (then Eventernote listing order)
- * 5. If event.artists is empty, any favoriteArtist mentioned in event.title
+ * 1. Consolidate individual members into their parent group via `extractConsolidatedEventArtists`.
+ * 2. Include all consolidated artists explicitly named in `event.title` (in title order) —
+ *    handles joint lives like "＝LOVE・≠ME・≒JOY Special LIVE" or "櫻坂46 / 日向坂46".
+ * 3. Include all favorite artists/groups present in the consolidated pool (ordered by annual count,
+ *    then favorite order) — handles festivals like LuckyFes / Idol Valentine Fes cleanly without
+ *    dumping dozens of unrelated acts.
+ * 4. If neither title matches nor favorites exist:
+ *    - Prefer recurring artists (annual count >= 2) or multiple confirmed groups (up to `maxGroups`),
+ *    - Otherwise fall back to the single highest-frequency / first-listed consolidated artist.
  */
-export function resolveEventGroupName(
+export function resolveEventGroupNames(
   event: EventernoteEvent,
-  context: GroupResolutionContext = {}
-): string {
+  context: GroupResolutionContext = {},
+  maxGroups = DEFAULT_MAX_MULTI_GROUPS
+): string[] {
+  const limit = Math.max(1, Math.trunc(maxGroups));
   const { favoriteArtists = [], artistCounts, groupStructure } = context;
 
   if (event.artists.length === 0) {
@@ -83,26 +150,38 @@ export function resolveEventGroupName(
         return { name, pos: match.pos, matchedLength: match.matchedLength };
       })
       .filter((m) => m.pos !== -1)
-      .sort((a, b) => a.pos - b.pos || b.matchedLength - a.matchedLength);
-    return titleFavoriteMatches[0]?.name ?? '';
+      .sort((a, b) => a.pos - b.pos || b.matchedLength - a.matchedLength)
+      .map((m) => m.name);
+
+    return Array.from(new Set(titleFavoriteMatches)).slice(0, limit);
   }
 
   if (event.artists.length === 1) {
-    return event.artists[0];
+    return [event.artists[0]];
   }
 
   const favoriteSet = new Set(favoriteArtists.map((a) => a.trim()).filter(Boolean));
   const candidateArtists = groupStructure
     ? extractConsolidatedEventArtists(event, groupStructure, favoriteSet)
-    : event.artists;
+    : Array.from(new Set(event.artists.filter(Boolean)));
 
   if (candidateArtists.length === 1) {
-    return candidateArtists[0];
+    return [candidateArtists[0]];
   }
 
   const pool = candidateArtists.length > 0 ? candidateArtists : event.artists;
+  const selected: string[] = [];
+  const selectedSet = new Set<string>();
+  const addUnique = (name: string) => {
+    if (!name || selectedSet.has(name) || selected.length >= limit) return;
+    // Avoid adding a member if their parent group is already selected
+    const parent = groupStructure?.memberToGroup.get(name);
+    if (parent && selectedSet.has(parent)) return;
+    selectedSet.add(name);
+    selected.push(name);
+  };
 
-  // 1. Artists explicitly appearing inside the event title (matches base name without parenthetical aliases too)
+  // 1. Artists explicitly appearing inside the event title (matches base name & NFKC variants)
   const titleMatches = pool
     .map((name, order) => {
       const match = findArtistMatchInTitle(event.title, name);
@@ -116,44 +195,95 @@ export function resolveEventGroupName(
     .filter((m) => m.pos !== -1)
     .sort((a, b) => a.pos - b.pos || b.matchedLength - a.matchedLength || a.order - b.order);
 
-  if (titleMatches.length > 0) {
-    return titleMatches[0].name;
+  // Also check raw event.artists for any group explicitly named in title (e.g. fullwidth/halfwidth match)
+  const titleMatchedRawGroups =
+    event.artists.length > pool.length
+      ? Array.from(new Set(event.artists))
+          .filter((name) => !pool.includes(name) && !groupStructure?.memberToGroup.has(name))
+          .map((name, order) => {
+            const match = findArtistMatchInTitle(event.title, name);
+            return {
+              name,
+              order,
+              pos: match.pos,
+              matchedLength: match.matchedLength,
+            };
+          })
+          .filter((m) => m.pos !== -1)
+      : [];
+
+  const combinedTitleMatches = [...titleMatches, ...titleMatchedRawGroups].sort(
+    (a, b) => a.pos - b.pos || b.matchedLength - a.matchedLength || a.order - b.order
+  );
+
+  for (const match of combinedTitleMatches) {
+    addUnique(match.name);
   }
 
-  // 2. Favorite artists present in consolidated candidates
-  if (favoriteArtists.length > 0) {
-    const favoriteIndex = new Map<string, number>();
-    favoriteArtists.forEach((name, idx) => favoriteIndex.set(name, idx));
-
+  // 2. Favorite artists / groups present in the consolidated pool
+  if (favoriteArtists.length > 0 && selected.length < limit) {
+    const favoriteIndex = buildFavoriteLookup(favoriteArtists, groupStructure);
     const favMatches = pool
-      .filter((name) => favoriteIndex.has(name))
-      .sort((a, b) => {
-        const countDiff = (artistCounts?.get(b) ?? 0) - (artistCounts?.get(a) ?? 0);
-        if (countDiff !== 0) return countDiff;
-        return (favoriteIndex.get(a) ?? 0) - (favoriteIndex.get(b) ?? 0);
-      });
-
-    if (favMatches.length > 0) {
-      return favMatches[0];
-    }
-  }
-
-  // 3. Most frequent artist in the year (groups typically appear across more events than individual members)
-  if (artistCounts && artistCounts.size > 0) {
-    const ranked = pool
-      .map((name, order) => ({
+      .map((name) => ({
         name,
-        order,
-        count: artistCounts.get(name) ?? 0,
+        favOrder: getFavoriteOrderForArtist(name, favoriteIndex),
+        count: artistCounts?.get(name) ?? 0,
       }))
-      .sort((a, b) => b.count - a.count || a.order - b.order);
+      .filter((item): item is { name: string; favOrder: number; count: number } => item.favOrder !== undefined)
+      .sort((a, b) => b.count - a.count || a.favOrder - b.favOrder);
 
-    if (ranked[0].count > 0) {
-      return ranked[0].name;
+    for (const item of favMatches) {
+      addUnique(item.name);
     }
   }
 
-  return pool[0];
+  if (selected.length > 0) {
+    return selected;
+  }
+
+  // 3. Fallback when neither title matches nor favorites exist:
+  //    Prefer multiple confirmed groups or recurring artists (count >= 2) if present, else top 1.
+  const rankedPool = pool
+    .map((name, order) => ({
+      name,
+      order,
+      count: artistCounts?.get(name) ?? 0,
+      isGroup: groupStructure?.groups.has(name) ?? false,
+    }))
+    .sort((a, b) => b.count - a.count || Number(b.isGroup) - Number(a.isGroup) || a.order - b.order);
+
+  if (limit > 1) {
+    const recurring = rankedPool.filter((item) => item.count >= 2);
+    if (recurring.length >= 2) {
+      for (const item of recurring) {
+        addUnique(item.name);
+      }
+      if (selected.length > 0) return selected;
+    }
+
+    const confirmedGroups = rankedPool.filter((item) => item.isGroup);
+    if (confirmedGroups.length >= 2) {
+      for (const item of confirmedGroups) {
+        addUnique(item.name);
+      }
+      if (selected.length > 0) return selected;
+    }
+  }
+
+  if (rankedPool[0]) {
+    addUnique(rankedPool[0].name);
+  }
+  return selected;
+}
+
+/**
+ * Resolves the single primary group / artist name for an event.
+ */
+export function resolveEventGroupName(
+  event: EventernoteEvent,
+  context: GroupResolutionContext = {}
+): string {
+  return resolveEventGroupNames(event, context, 1)[0] ?? '';
 }
 
 /**
@@ -199,12 +329,24 @@ export function formatAttendanceEntry(
   context: GroupResolutionContext = {},
   options: AttendanceFormatOptions = {}
 ): FormattedAttendanceEntry {
-  const { bracketGroup = false, deduplicateTitlePrefix = true } = options;
+  const {
+    bracketGroup = false,
+    deduplicateTitlePrefix = true,
+    multiGroup = true,
+    maxGroups = DEFAULT_MAX_MULTI_GROUPS,
+    groupSeparator = DEFAULT_GROUP_SEPARATOR,
+  } = options;
+
   const mmdd = formatMonthDay(event.month, event.day);
-  const groupName = resolveEventGroupName(event, context);
+  const effectiveMaxGroups = multiGroup ? Math.max(1, maxGroups) : 1;
+  const groupNames = resolveEventGroupNames(event, context, effectiveMaxGroups);
+  const groupName = groupNames.join(groupSeparator);
+
+  // Only strip leading group prefix when a single group is shown, so multi-group titles
+  // like "齊藤京子×ヒコロヒー..." are never partially mangled.
   const displayTitle =
-    deduplicateTitlePrefix && groupName
-      ? stripLeadingGroupFromTitle(event.title, groupName)
+    deduplicateTitlePrefix && groupNames.length === 1 && groupNames[0]
+      ? stripLeadingGroupFromTitle(event.title, groupNames[0])
       : event.title.trim();
 
   const formattedGroup = groupName
@@ -220,6 +362,7 @@ export function formatAttendanceEntry(
   return {
     event,
     mmdd,
+    groupNames,
     groupName,
     displayTitle,
     line,

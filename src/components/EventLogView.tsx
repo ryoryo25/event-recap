@@ -39,6 +39,7 @@ export function EventLogView({
   const [displayMode, setDisplayMode] = useState<'cards' | 'text'>('cards');
   const [bracketGroup, setBracketGroup] = useState(false);
   const [deduplicateTitlePrefix, setDeduplicateTitlePrefix] = useState(true);
+  const [multiGroup, setMultiGroup] = useState(true);
   const [isEditingText, setIsEditingText] = useState(false);
   const [customText, setCustomText] = useState<string | null>(null);
   const [copiedList, setCopiedList] = useState(false);
@@ -76,9 +77,18 @@ export function EventLogView({
       buildAttendanceList(
         filteredEvents,
         { favoriteArtists, topArtists, artistCounts, groupStructure },
-        { bracketGroup, deduplicateTitlePrefix }
+        { bracketGroup, deduplicateTitlePrefix, multiGroup }
       ),
-    [filteredEvents, favoriteArtists, topArtists, artistCounts, groupStructure, bracketGroup, deduplicateTitlePrefix]
+    [
+      filteredEvents,
+      favoriteArtists,
+      topArtists,
+      artistCounts,
+      groupStructure,
+      bracketGroup,
+      deduplicateTitlePrefix,
+      multiGroup,
+    ]
   );
 
   const activeListText = isEditingText && customText !== null ? customText : generatedListText;
@@ -312,6 +322,19 @@ export function EventLogView({
                 <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
                   <input
                     type="checkbox"
+                    checked={multiGroup}
+                    onChange={(e) => {
+                      setMultiGroup(e.target.checked);
+                      setCustomText(null);
+                      setIsEditingText(false);
+                    }}
+                    className="h-3.5 w-3.5 rounded border-white/25 bg-zinc-950 accent-white"
+                  />
+                  <span>複数グループ表示</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+                  <input
+                    type="checkbox"
                     checked={bracketGroup}
                     onChange={(e) => {
                       setBracketGroup(e.target.checked);
@@ -455,58 +478,68 @@ export function EventLogView({
         ) : (
           /* Detailed Card List */
           <div className="mt-6 divide-y divide-white/10">
-            {filteredEvents.map((ev) => (
-              <article
-                key={`${ev.id}-${ev.date}-${ev.title}`}
-                className="flex flex-col gap-2 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-zinc-400 tabular-nums">
-                    <span className="font-semibold" style={{ color: theme.accentHex }}>
-                      {ev.date} ({ev.weekday})
-                    </span>
-                    {ev.startTime && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          開演 {ev.startTime}
-                          {ev.endTime ? ` 〜 ${ev.endTime}` : ''}
-                        </span>
-                      </>
+            {attendanceEntries.map((entry) => {
+              const ev = entry.event;
+              const otherArtists = ev.artists.filter((a) => !entry.groupNames.includes(a));
+              return (
+                <article
+                  key={`${ev.id}-${ev.date}-${ev.title}`}
+                  className="flex flex-col gap-2 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-zinc-400 tabular-nums">
+                      <span className="font-semibold" style={{ color: theme.accentHex }}>
+                        {ev.date} ({ev.weekday})
+                      </span>
+                      {ev.startTime && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            開演 {ev.startTime}
+                            {ev.endTime ? ` 〜 ${ev.endTime}` : ''}
+                          </span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>{ev.venue}</span>
+                    </div>
+
+                    <h3 className="mt-1 text-base font-bold text-white leading-snug">
+                      <a
+                        href={ev.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 hover:underline underline-offset-4"
+                      >
+                        <span>{ev.title}</span>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                      </a>
+                    </h3>
+
+                    {entry.groupNames.length > 0 && (
+                      <p className="mt-1.5 text-xs font-semibold leading-relaxed text-zinc-200">
+                        {entry.groupNames.join(' / ')}
+                      </p>
                     )}
-                    <span aria-hidden="true">·</span>
-                    <span>{ev.venue}</span>
+
+                    {otherArtists.length > 0 && (
+                      <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">
+                        {otherArtists.slice(0, 8).join(' · ')}
+                        {otherArtists.length > 8 ? ` ほか ${otherArtists.length - 8}名` : ''}
+                      </p>
+                    )}
                   </div>
 
-                  <h3 className="mt-1 text-base font-bold text-white leading-snug">
-                    <a
-                      href={ev.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 hover:underline underline-offset-4"
-                    >
-                      <span>{ev.title}</span>
-                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
-                    </a>
-                  </h3>
-
-                  {ev.artists.length > 0 && (
-                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-                      {ev.artists.slice(0, 8).join(' · ')}
-                      {ev.artists.length > 8 ? ` ほか ${ev.artists.length - 8}名` : ''}
-                    </p>
+                  {ev.participantCount > 0 && (
+                    <div className="shrink-0 text-left sm:text-right">
+                      <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                        参加者 {ev.participantCount.toLocaleString()}人
+                      </span>
+                    </div>
                   )}
-                </div>
-
-                {ev.participantCount > 0 && (
-                  <div className="shrink-0 text-left sm:text-right">
-                    <span className="font-mono text-xs text-zinc-400 tabular-nums">
-                      参加者 {ev.participantCount.toLocaleString()}人
-                    </span>
-                  </div>
-                )}
-              </article>
-            ))}
+                </article>
+              );
+            })}
 
             {filteredEvents.length === 0 && (
               <div className="py-12 text-center">
