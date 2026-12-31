@@ -71,6 +71,7 @@ export function parseEventernoteHtmlInBrowser(
   });
 
   const yearsSet = new Set<number>();
+  const monthlyEventCounts: Record<number, Record<number, number>> = {};
   doc
     .querySelectorAll('a[href*="/events/?year="], a[href*="/events?year="]')
     .forEach((el) => {
@@ -80,6 +81,17 @@ export function parseEventernoteHtmlInBrowser(
         const y = Number.parseInt(match[1], 10);
         if (y >= 2000 && y <= 2035) {
           yearsSet.add(y);
+          const monthMatch = href.match(/[?&]month=(\d{1,2})(?:$|&)/);
+          if (monthMatch && /\/users\/[^/]+\/events\/?\?/.test(href)) {
+            const m = Number.parseInt(monthMatch[1], 10);
+            const countVal = Number.parseInt(el.textContent?.trim() ?? '', 10);
+            if (m >= 1 && m <= 12 && Number.isInteger(countVal) && countVal > 0) {
+              if (!monthlyEventCounts[y]) {
+                monthlyEventCounts[y] = {};
+              }
+              monthlyEventCounts[y][m] = countVal;
+            }
+          }
         }
       }
     });
@@ -188,6 +200,7 @@ export function parseEventernoteHtmlInBrowser(
     hasNextPage,
     nextPageNumber,
     pageEventTotal,
+    monthlyEventCounts,
   };
 }
 

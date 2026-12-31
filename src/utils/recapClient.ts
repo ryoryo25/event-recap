@@ -1,6 +1,7 @@
 import type { EventernoteEvent, EventernoteUserProfile, RecapResponse } from '../types/recap';
 import { deduplicateEvents } from './eventernoteShared';
 import { parseEventernoteHtmlInBrowser } from './eventernoteBrowserParser';
+import { recoverMissingEventernoteEvents, type EventernoteSliceQuery } from './eventernoteRecovery';
 import { computeRecapAnalytics } from './recapAnalytics';
 
 const MAX_WORKER_PAGES = 5;
@@ -61,12 +62,43 @@ export function getConfiguredWorkerUrl(): string {
   return envWorker || getSavedWorkerUrl();
 }
 
+function buildEventernoteSliceUrl(userId: string, query: EventernoteSliceQuery): string {
+  const params = new URLSearchParams({
+    year: String(query.year),
+  });
+  if (query.month !== undefined) {
+    params.set('month', String(query.month));
+  }
+  params.set('limit', String(query.limit));
+  if (query.page > 1) {
+    params.set('page', String(query.page));
+  }
+  return `https://www.eventernote.com/users/${encodeURIComponent(userId)}/events/?${params.toString()}`;
+}
+
+async function fetchWorkerText(endpoint: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 15000);
+  try {
+    return await fetch(endpoint, {
+      method: 'GET',
+      headers: { Accept: 'text/html,application/json;q=0.9,*/*;q=0.8' },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function fetchRecapViaCloudflareWorker(
   workerBaseUrl: string,
   userId: string,
   year: number
 ): Promise<RecapResponse> {
   let profile: EventernoteUserProfile | null = null;
+  let pageEventTotal: number | null = null;
+  let monthlyCountsForYear: Record<number, number> | undefined;
   const collected: EventernoteEvent[] = [];
 
   for (let page = 1; page <= MAX_WORKER_PAGES; page += 1) {
@@ -77,15 +109,9 @@ async function fetchRecapViaCloudflareWorker(
     });
     const endpoint = `${workerBaseUrl}?${query.toString()}`;
 
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 15000);
     let res: Response;
     try {
-      res = await fetch(endpoint, {
-        method: 'GET',
-        headers: { Accept: 'text/html,application/json;q=0.9,*/*;q=0.8' },
-        signal: controller.signal,
-      });
+      res = await fetchWorkerText(endpoint);
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         throw new Error(
@@ -95,8 +121,6 @@ async function fetchRecapViaCloudflareWorker(
       throw new Error(
         'Cloudflare Worker へ接続できませんでした。Worker URL やデプロイ状態をご確認ください。'
       );
-    } finally {
-      window.clearTimeout(timer);
     }
 
     if (res.status === 404) {
@@ -125,6 +149,12 @@ async function fetchRecapViaCloudflareWorker(
     if (!profile) {
       profile = parsed.profile;
     }
+    if (pageEventTotal === null && parsed.pageEventTotal !== null) {
+      pageEventTotal = parsed.pageEventTotal;
+    }
+    if (!monthlyCountsForYear && parsed.monthlyEventCounts[year]) {
+      monthlyCountsForYear = parsed.monthlyEventCounts[year];
+    }
     collected.push(...parsed.events);
 
     if (!parsed.hasNextPage || !parsed.nextPageNumber || parsed.events.length === 0) {
@@ -136,7 +166,57 @@ async function fetchRecapViaCloudflareWorker(
     throw new Error(`ユーザー「${userId}」が見つかりませんでした。`);
   }
 
-  const uniqueEvents = deduplicateEvents(collected).filter((e) => e.year === year);
+  const initialUnique = deduplicateEvents(collected).filter((e) => e.year === year);
+
+  // Recover any cold-cached events omitted by Eventernote's list page bug.
+  // Automatically falls back to Worker Mode 2 (?url=...) if an older Worker rejects month/limit/page>10.
+  let preferUrlMode = false;
+  const recovery = await recoverMissingEventernoteEvents({
+    year,
+    initialEvents: initialUnique,
+    pageEventTotal,
+    monthlyEventCounts: monthlyCountsForYear,
+    fetchSlice: async (sliceQuery) => {
+      const fetchViaUrlMode = async (): Promise<EventernoteEvent[]> => {
+        const targetUrl = buildEventernoteSliceUrl(userId, sliceQuery);
+        const urlEndpoint = `${workerBaseUrl}?${new URLSearchParams({ url: targetUrl }).toString()}`;
+        const urlRes = await fetchWorkerText(urlEndpoint);
+        if (!urlRes.ok) return [];
+        const sliceHtml = await urlRes.text();
+        return parseEventernoteHtmlInBrowser(sliceHtml, userId).events;
+      };
+
+      if (preferUrlMode) {
+        return fetchViaUrlMode();
+      }
+
+      const params = new URLSearchParams({
+        userId,
+        year: String(sliceQuery.year),
+        limit: String(sliceQuery.limit),
+        page: String(sliceQuery.page),
+      });
+      if (sliceQuery.month !== undefined) {
+        params.set('month', String(sliceQuery.month));
+      }
+
+      const mode1Endpoint = `${workerBaseUrl}?${params.toString()}`;
+      const mode1Res = await fetchWorkerText(mode1Endpoint);
+      if (mode1Res.ok) {
+        const sliceHtml = await mode1Res.text();
+        const events = parseEventernoteHtmlInBrowser(sliceHtml, userId).events;
+        if (events.length <= sliceQuery.limit) {
+          return events;
+        }
+      }
+
+      // Older deployed Worker ignored limit/month or rejected page>10; switch to Mode 2 (?url=...)
+      preferUrlMode = true;
+      return fetchViaUrlMode();
+    },
+  });
+
+  const uniqueEvents = recovery.events.filter((e) => e.year === year);
   const analytics = computeRecapAnalytics(uniqueEvents, year, profile);
 
   return {

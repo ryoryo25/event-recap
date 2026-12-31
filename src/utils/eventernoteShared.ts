@@ -6,6 +6,7 @@ export interface ParsedEventernotePage {
   hasNextPage: boolean;
   nextPageNumber: number | null;
   pageEventTotal: number | null;
+  monthlyEventCounts: Record<number, Record<number, number>>;
 }
 
 const VALID_USER_ID_PATTERN = /^[a-zA-Z0-9_.-]{1,64}$/;

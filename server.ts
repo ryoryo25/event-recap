@@ -7,6 +7,7 @@ import {
   parseEventernoteEventsHtml,
   parseValidYear,
 } from './src/utils/eventernoteParser.ts';
+import { recoverMissingEventernoteEvents } from './src/utils/eventernoteRecovery.ts';
 import { computeRecapAnalytics } from './src/utils/recapAnalytics.ts';
 import type { EventernoteEvent, EventernoteUserProfile, RecapResponse } from './src/types/recap.ts';
 
@@ -15,7 +16,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = 3000;
 const EVENTERNOTE_ORIGIN = 'https://www.eventernote.com';
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL_MS = 60 * 1000; // 1 minute
 const MAX_PAGES = 5;
 
 interface CacheEntry {
@@ -33,12 +34,20 @@ const BROWSER_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-cache',
 };
 
-async function fetchEventernotePage(userId: string, year: number, page: number): Promise<Response> {
+async function fetchEventernotePage(
+  userId: string,
+  year: number,
+  page: number,
+  options?: { month?: number; limit?: number }
+): Promise<Response> {
   const safeUser = encodeURIComponent(userId);
   const query = new URLSearchParams({
     year: String(year),
-    limit: '1000',
   });
+  if (options?.month !== undefined) {
+    query.set('month', String(options.month));
+  }
+  query.set('limit', String(options?.limit ?? 1000));
   if (page > 1) {
     query.set('page', String(page));
   }
@@ -66,6 +75,8 @@ async function fetchUserRecapFromEventernote(userId: string, year: number): Prom
   }
 
   let profile: EventernoteUserProfile | null = null;
+  let pageEventTotal: number | null = null;
+  let monthlyCountsForYear: Record<number, number> | undefined;
   const allEvents: EventernoteEvent[] = [];
   const seenEventIds = new Set<string>();
 
@@ -96,6 +107,12 @@ async function fetchUserRecapFromEventernote(userId: string, year: number): Prom
     if (!profile) {
       profile = parsed.profile;
     }
+    if (pageEventTotal === null && parsed.pageEventTotal !== null) {
+      pageEventTotal = parsed.pageEventTotal;
+    }
+    if (!monthlyCountsForYear && parsed.monthlyEventCounts[year]) {
+      monthlyCountsForYear = parsed.monthlyEventCounts[year];
+    }
 
     for (const ev of parsed.events) {
       const dedupeKey = `${ev.id}-${ev.date}-${ev.title}`;
@@ -114,25 +131,42 @@ async function fetchUserRecapFromEventernote(userId: string, year: number): Prom
     throw new Error('USER_NOT_FOUND');
   }
 
-  const analytics = computeRecapAnalytics(allEvents, year, profile);
+  // Recover any cold-cached events omitted by Eventernote's list page bug
+  const recovery = await recoverMissingEventernoteEvents({
+    year,
+    initialEvents: allEvents,
+    pageEventTotal,
+    monthlyEventCounts: monthlyCountsForYear,
+    fetchSlice: async ({ year: sliceYear, month, limit, page }) => {
+      const res = await fetchEventernotePage(userId, sliceYear, page, { month, limit });
+      if (!res.ok) return [];
+      const html = await res.text();
+      return parseEventernoteEventsHtml(html, userId).events;
+    },
+  });
+
+  const finalYearEvents = recovery.events.filter((e) => e.year === year);
+  const analytics = computeRecapAnalytics(finalYearEvents, year, profile);
   const result: RecapResponse = {
     profile,
     year,
-    events: allEvents.filter((e) => e.year === year),
+    events: finalYearEvents,
     analytics,
     isDemo: false,
     fetchedAt: new Date().toISOString(),
   };
 
-  // Prune cache if too large
-  if (recapCache.size > 100) {
-    const oldestKey = recapCache.keys().next().value;
-    if (oldestKey) recapCache.delete(oldestKey);
+  // Only cache when the fetched count matches Eventernote's reported total (or no total was reported)
+  if (pageEventTotal === null || finalYearEvents.length >= pageEventTotal) {
+    if (recapCache.size > 100) {
+      const oldestKey = recapCache.keys().next().value;
+      if (oldestKey) recapCache.delete(oldestKey);
+    }
+    recapCache.set(cacheKey, {
+      data: result,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+    });
   }
-  recapCache.set(cacheKey, {
-    data: result,
-    expiresAt: Date.now() + CACHE_TTL_MS,
-  });
 
   return result;
 }

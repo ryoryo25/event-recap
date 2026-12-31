@@ -67,6 +67,7 @@ export function parseEventernoteEventsHtml(html: string, requestedUserId: string
   });
 
   const yearsSet = new Set<number>();
+  const monthlyEventCounts: Record<number, Record<number, number>> = {};
   $('a[href*="/events/?year="], a[href*="/events?year="]').each((_, el) => {
     const href = $(el).attr('href') ?? '';
     const match = href.match(/[?&]year=(\d{4})(?:$|&)/);
@@ -74,6 +75,17 @@ export function parseEventernoteEventsHtml(html: string, requestedUserId: string
       const y = Number.parseInt(match[1], 10);
       if (y >= 2000 && y <= 2035) {
         yearsSet.add(y);
+        const monthMatch = href.match(/[?&]month=(\d{1,2})(?:$|&)/);
+        if (monthMatch && /\/users\/[^/]+\/events\/?\?/.test(href)) {
+          const m = Number.parseInt(monthMatch[1], 10);
+          const countVal = Number.parseInt($(el).text().trim(), 10);
+          if (m >= 1 && m <= 12 && Number.isInteger(countVal) && countVal > 0) {
+            if (!monthlyEventCounts[y]) {
+              monthlyEventCounts[y] = {};
+            }
+            monthlyEventCounts[y][m] = countVal;
+          }
+        }
       }
     }
   });
@@ -180,5 +192,6 @@ export function parseEventernoteEventsHtml(html: string, requestedUserId: string
     hasNextPage,
     nextPageNumber,
     pageEventTotal,
+    monthlyEventCounts,
   };
 }

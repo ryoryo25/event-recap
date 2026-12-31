@@ -38,16 +38,34 @@ export function resolveEventernoteTargetUrl(requestUrl) {
       return { ok: false, status: 400, error: 'Invalid year parameter' };
     }
 
+    const monthRaw = reqUrl.searchParams.get('month');
+    let month = null;
+    if (monthRaw !== null && monthRaw !== '') {
+      month = Number.parseInt(monthRaw, 10);
+      if (!Number.isInteger(month) || month < 1 || month > 12) {
+        return { ok: false, status: 400, error: 'Invalid month parameter' };
+      }
+    }
+
+    const limitRaw = reqUrl.searchParams.get('limit');
+    const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 1000;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+      return { ok: false, status: 400, error: 'Invalid limit parameter' };
+    }
+
     const pageRaw = reqUrl.searchParams.get('page');
     const page = pageRaw ? Number.parseInt(pageRaw, 10) : 1;
-    if (!Number.isInteger(page) || page < 1 || page > 10) {
+    if (!Number.isInteger(page) || page < 1 || page > 1000) {
       return { ok: false, status: 400, error: 'Invalid page parameter' };
     }
 
     const query = new URLSearchParams({
       year: String(year),
-      limit: '1000',
     });
+    if (month !== null) {
+      query.set('month', String(month));
+    }
+    query.set('limit', String(limit));
     if (page > 1) {
       query.set('page', String(page));
     }
@@ -138,10 +156,7 @@ export default {
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8',
-        },
-        cf: {
-          cacheTtl: 300,
-          cacheEverything: true,
+          'Cache-Control': 'no-cache',
         },
       });
 
@@ -151,7 +166,7 @@ export default {
         headers: {
           ...corsHeaders,
           'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'public, max-age=300',
+          'Cache-Control': 'no-store',
         },
       });
     } catch {

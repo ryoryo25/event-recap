@@ -97,7 +97,9 @@ test('parseEventernoteEventsHtml parses profile, years, and event items accurate
         </ul>
         <div class="gb_calendar_score">
           <a href="/users/sample_user/events/?year=2026">2026</a>
+          <a href="/users/sample_user/events/?year=2026&month=4">2</a>
           <a href="/users/sample_user/events/?year=2025">2025</a>
+          <a href="/users/sample_user/events/?year=2025&month=11">5</a>
         </div>
         <div class="gb_event_list">
           <ul>
@@ -132,6 +134,7 @@ test('parseEventernoteEventsHtml parses profile, years, and event items accurate
   assert.equal(parsed.profile.totalAllTimeEvents, 248);
   assert.deepEqual(parsed.profile.availableYears, [2026, 2025]);
   assert.deepEqual(parsed.profile.favoriteArtists, ['日向坂46', '≠ME']);
+  assert.deepEqual(parsed.monthlyEventCounts, { 2026: { 4: 2 }, 2025: { 11: 5 } });
   assert.equal(parsed.events.length, 1);
   assert.equal(parsed.events[0].id, '503034');
   assert.equal(parsed.events[0].venue, '横浜スタジアム');

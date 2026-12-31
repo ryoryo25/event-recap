@@ -29,14 +29,35 @@ test('Cloudflare Worker builds safe Eventernote URLs from userId and year', () =
     page2.url,
     'https://www.eventernote.com/users/sample_user/events/?year=2025&limit=1000&page=2'
   );
+
+  const monthSlice = resolveEventernoteTargetUrl(
+    'https://eventrecap-proxy.example.workers.dev/?userId=sample_user&year=2026&month=8&limit=1&page=13'
+  );
+  assert.equal(monthSlice.ok, true);
+  assert.equal(
+    monthSlice.url,
+    'https://www.eventernote.com/users/sample_user/events/?year=2026&month=8&limit=1&page=13'
+  );
 });
 
-test('Cloudflare Worker rejects invalid years and SSRF URLs', () => {
+test('Cloudflare Worker rejects invalid years, months, limits, and SSRF URLs', () => {
   const badYear = resolveEventernoteTargetUrl(
     'https://eventrecap-proxy.example.workers.dev/?userId=sample_user&year=1990'
   );
   assert.equal(badYear.ok, false);
   assert.equal(badYear.status, 400);
+
+  const badMonth = resolveEventernoteTargetUrl(
+    'https://eventrecap-proxy.example.workers.dev/?userId=sample_user&year=2026&month=13'
+  );
+  assert.equal(badMonth.ok, false);
+  assert.equal(badMonth.status, 400);
+
+  const badLimit = resolveEventernoteTargetUrl(
+    'https://eventrecap-proxy.example.workers.dev/?userId=sample_user&year=2026&limit=0'
+  );
+  assert.equal(badLimit.ok, false);
+  assert.equal(badLimit.status, 400);
 
   const ssrf = resolveEventernoteTargetUrl(
     'https://eventrecap-proxy.example.workers.dev/?url=http://169.254.169.254/latest/meta-data/'
