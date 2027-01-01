@@ -5,9 +5,11 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Maximize2,
   Pause,
   Play,
   RotateCcw,
+  X,
 } from 'lucide-react';
 import type { RecapResponse, RecapStyle } from '../types/recap';
 import { RECAP_THEMES } from '../utils/recapThemes';
@@ -45,6 +47,7 @@ export function StoryPlayer({
 }: StoryPlayerProps) {
   const [slideIndex, setSlideIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
 
   const theme = RECAP_THEMES[style];
@@ -54,11 +57,21 @@ export function StoryPlayer({
   useEffect(() => {
     setSlideIndex(0);
     setIsPlaying(false);
+    setIsFullscreen(false);
   }, [recap.profile.userId, recap.year]);
 
   useEffect(() => {
     setBgFailed(false);
   }, [style]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isFullscreen]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -85,11 +98,17 @@ export function StoryPlayer({
       } else if (e.key === ' ') {
         e.preventDefault();
         setIsPlaying((prev) => !prev);
+      } else if (e.key === 'Escape' && isFullscreen) {
+        e.preventDefault();
+        setIsFullscreen(false);
+      } else if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setIsFullscreen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [totalSlides]);
+  }, [totalSlides, isFullscreen]);
 
   const goPrev = () => setSlideIndex((prev) => Math.max(0, prev - 1));
   const goNext = () => setSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
@@ -688,79 +707,149 @@ export function StoryPlayer({
     }
   };
 
+  const renderStoryCard = (fullscreenMode: boolean) => (
+    <div
+      data-testid={fullscreenMode ? 'story-stage-fullscreen' : 'story-stage'}
+      data-slide={slideIndex}
+      data-style={style}
+      onClick={(e) => {
+        if (fullscreenMode) {
+          e.stopPropagation();
+        }
+      }}
+      className={`relative flex flex-col overflow-hidden bg-gradient-to-b ${gradientClass} shadow-2xl ${
+        fullscreenMode
+          ? 'h-[100dvh] w-full rounded-none border-0 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:h-[min(92dvh,840px)] sm:w-auto sm:aspect-[9/16] sm:rounded-3xl sm:border sm:border-white/15 sm:p-7'
+          : 'aspect-[9/15] sm:aspect-[9/16] w-full max-w-[356px] rounded-3xl border border-white/15 p-5 sm:p-6'
+      }`}
+    >
+      {/* Cover slide gets bespoke atmospheric concert photo */}
+      {slideIndex === 0 && !bgFailed && (
+        <>
+          <img
+            src={theme.heroImage}
+            alt="コンサート会場の背景"
+            referrerPolicy="no-referrer"
+            onError={() => setBgFailed(true)}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-70"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-black/45" />
+        </>
+      )}
+
+      {slideIndex > 0 && renderSlideGraphicDecoration()}
+
+      {/* Top Progress Segments */}
+      <div className="relative z-30 flex items-center gap-1.5" role="tablist" aria-label="スライド進行状況">
+        {SLIDE_META.map((slide, idx) => (
+          <button
+            key={slide.id}
+            type="button"
+            role="tab"
+            aria-selected={idx === slideIndex}
+            aria-label={`スライド ${idx + 1}: ${slide.title}`}
+            onClick={() => setSlideIndex(idx)}
+            className="group relative h-6 flex-1 flex items-center focus-visible:outline-none"
+          >
+            <span className="block h-1 w-full overflow-hidden rounded-full bg-white/25">
+              <span
+                className="block h-full rounded-full transition-all duration-300"
+                style={{
+                  width: idx <= slideIndex ? '100%' : '0%',
+                  backgroundColor: idx === slideIndex ? theme.accentHex : '#ffffff',
+                }}
+              />
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Slim Story Header Bar (Fullscreen toggle / Close & Play controls) */}
+      <div className="relative z-30 mb-3 mt-1 flex items-center justify-between gap-2">
+        <span className="font-mono text-[11px] font-semibold tracking-wider text-white/65 tabular-nums">
+          {slideIndex + 1} / {totalSlides}
+        </span>
+
+        <div className="flex items-center gap-1.5">
+          {fullscreenMode && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsPlaying((prev) => !prev)}
+                aria-label={isPlaying ? '一時停止' : '自動再生'}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white/85 backdrop-blur-sm transition-colors hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+              >
+                {isPlaying ? (
+                  <Pause className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Play className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSlideIndex(0);
+                  setIsPlaying(false);
+                }}
+                aria-label="最初から見直す"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white/85 backdrop-blur-sm transition-colors hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen(false)}
+                aria-label="全画面表示を閉じる"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </>
+          )}
+
+          {!fullscreenMode && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(true)}
+              aria-label="全画面で再生"
+              title="全画面表示 (F)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-black/30 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+            >
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Instagram Stories style left/right tap zones */}
+      <button
+        type="button"
+        onClick={goPrev}
+        disabled={slideIndex === 0}
+        aria-label="前のスライドに戻る"
+        className="absolute inset-y-0 left-0 top-20 z-10 w-1/2 cursor-pointer bg-transparent transition-colors active:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 disabled:cursor-default"
+      />
+      <button
+        type="button"
+        onClick={goNext}
+        disabled={slideIndex === totalSlides - 1}
+        aria-label="次のスライドに進む"
+        className="absolute inset-y-0 right-0 top-20 z-10 w-1/2 cursor-pointer bg-transparent transition-colors active:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 disabled:cursor-default"
+      />
+
+      {/* Active Slide Content (passes taps through to left/right zones except explicit buttons) */}
+      <div className="pointer-events-none relative z-20 flex flex-1 flex-col select-none">
+        {renderSlideBody()}
+      </div>
+    </div>
+  );
+
   return (
     <section className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-4 lg:py-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-8">
         {/* Story Stage */}
         <div className="flex flex-col items-center lg:col-span-6 xl:col-span-5">
-          <div
-            data-testid="story-stage"
-            data-slide={slideIndex}
-            data-style={style}
-            className={`relative flex aspect-[9/15] sm:aspect-[9/16] w-full max-w-[356px] flex-col overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-b ${gradientClass} p-5 sm:p-6 shadow-2xl`}
-          >
-            {/* Cover slide gets bespoke atmospheric concert photo */}
-            {slideIndex === 0 && !bgFailed && (
-              <>
-                <img
-                  src={theme.heroImage}
-                  alt="コンサート会場の背景"
-                  referrerPolicy="no-referrer"
-                  onError={() => setBgFailed(true)}
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-70"
-                />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-black/45" />
-              </>
-            )}
-
-            {slideIndex > 0 && renderSlideGraphicDecoration()}
-
-            {/* Top Progress Segments */}
-            <div className="relative z-30 mb-4 flex items-center gap-1.5" role="tablist" aria-label="スライド進行状況">
-              {SLIDE_META.map((slide, idx) => (
-                <button
-                  key={slide.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={idx === slideIndex}
-                  aria-label={`スライド ${idx + 1}: ${slide.title}`}
-                  onClick={() => setSlideIndex(idx)}
-                  className="group relative h-6 flex-1 flex items-center focus-visible:outline-none"
-                >
-                  <span className="block h-1 w-full overflow-hidden rounded-full bg-white/25">
-                    <span
-                      className="block h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: idx <= slideIndex ? '100%' : '0%',
-                        backgroundColor: idx === slideIndex ? theme.accentHex : '#ffffff',
-                      }}
-                    />
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            {/* Instagram Stories style left/right tap zones */}
-            <button
-              type="button"
-              onClick={goPrev}
-              disabled={slideIndex === 0}
-              aria-label="前のスライドに戻る"
-              className="absolute inset-y-0 left-0 top-12 z-10 w-1/2 cursor-pointer bg-transparent transition-colors active:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 disabled:cursor-default"
-            />
-            <button
-              type="button"
-              onClick={goNext}
-              disabled={slideIndex === totalSlides - 1}
-              aria-label="次のスライドに進む"
-              className="absolute inset-y-0 right-0 top-12 z-10 w-1/2 cursor-pointer bg-transparent transition-colors active:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/50 disabled:cursor-default"
-            />
-
-            {/* Active Slide Content (passes taps through to left/right zones except explicit buttons) */}
-            <div className="pointer-events-none relative z-20 flex flex-1 flex-col select-none">
-              {renderSlideBody()}
-            </div>
-          </div>
+          {renderStoryCard(false)}
 
           {/* Story Controls Bar */}
           <div className="mt-3.5 flex w-full max-w-[356px] items-center justify-between gap-2">
@@ -778,7 +867,7 @@ export function StoryPlayer({
               <button
                 type="button"
                 onClick={() => setIsPlaying((prev) => !prev)}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-zinc-900 px-4 text-xs font-semibold text-zinc-100 transition-colors hover:border-white/30 whitespace-nowrap"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-zinc-900 px-3.5 text-xs font-semibold text-zinc-100 transition-colors hover:border-white/30 whitespace-nowrap"
               >
                 {isPlaying ? (
                   <>
@@ -791,6 +880,16 @@ export function StoryPlayer({
                     <span>自動再生</span>
                   </>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsFullscreen(true)}
+                aria-label="ストーリーを全画面表示"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-zinc-900 px-3 text-xs font-semibold text-zinc-100 transition-colors hover:border-white/30 hover:text-white whitespace-nowrap"
+              >
+                <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>全画面</span>
               </button>
 
               <button
@@ -864,7 +963,7 @@ export function StoryPlayer({
               })}
             </div>
             <p className="mt-4 text-xs text-zinc-500">
-              カード左右タップ・キーボード（← / →）でスライド切替 · Space で自動再生の開始・停止
+              カード左右タップ・キーボード（← / →）でスライド切替 · Space で自動再生 · F で全画面表示
             </p>
           </div>
 
@@ -916,6 +1015,47 @@ export function StoryPlayer({
           </div>
         </div>
       </div>
+      {/* Fullscreen Story Overlay */}
+      {isFullscreen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="ストーリー全画面表示"
+          data-testid="story-fullscreen-overlay"
+          onClick={() => setIsFullscreen(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/95 backdrop-blur-md sm:p-6"
+        >
+          {/* Desktop flanking previous arrow */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              goPrev();
+            }}
+            disabled={slideIndex === 0}
+            aria-label="前のスライド"
+            className="hidden sm:inline-flex mr-5 h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/15 bg-zinc-900/90 text-white transition-colors hover:border-white/35 hover:bg-zinc-800 disabled:opacity-25"
+          >
+            <ChevronLeft className="h-6 w-6" aria-hidden="true" />
+          </button>
+
+          {renderStoryCard(true)}
+
+          {/* Desktop flanking next arrow */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              goNext();
+            }}
+            disabled={slideIndex === totalSlides - 1}
+            aria-label="次のスライド"
+            className="hidden sm:inline-flex ml-5 h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/15 bg-zinc-900/90 text-white transition-colors hover:border-white/35 hover:bg-zinc-800 disabled:opacity-25"
+          >
+            <ChevronRight className="h-6 w-6" aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </section>
   );
 }
