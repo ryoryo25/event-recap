@@ -61,6 +61,14 @@
   animation: barGrow 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.animate-story-progress {
+  transform-origin: left center;
+  animation-name: storyProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-reveal,
   .animate-bar-grow {

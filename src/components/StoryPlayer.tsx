@@ -14,6 +14,16 @@ import {
 import type { RecapResponse, RecapStyle } from '../types/recap';
 import { RECAP_THEMES } from '../utils/recapThemes';
 import type { PosterFormat } from '../utils/posterCanvas';
+import {
+  advanceAutoSlide,
+  createInitialPlaybackState,
+  getRemainingMs,
+  getSegmentVisualState,
+  goToSlide,
+  resetPlayback,
+  syncSeekForMount,
+  togglePlayback,
+} from '../utils/storyPlayback';
 
 interface StoryPlayerProps {
   recap: RecapResponse;
@@ -45,18 +55,42 @@ export function StoryPlayer({
   copiedShare,
   isExporting,
 }: StoryPlayerProps) {
-  const [slideIndex, setSlideIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [playback, setPlayback] = useState(createInitialPlaybackState);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
 
+  const { slideIndex, isPlaying } = playback;
   const theme = RECAP_THEMES[style];
   const { profile, year, analytics } = recap;
   const totalSlides = SLIDE_META.length;
 
+  const setFullscreenSynced = (next: boolean | ((prev: boolean) => boolean)) => {
+    setPlayback((prev) => syncSeekForMount(prev, Date.now(), AUTO_ADVANCE_MS));
+    setIsFullscreen(next);
+  };
+
+  const handleTogglePlay = () => {
+    setPlayback((prev) => togglePlayback(prev, totalSlides, Date.now(), AUTO_ADVANCE_MS));
+  };
+
+  const handleSelectSlide = (idx: number, stopPlayback = false) => {
+    setPlayback((prev) => goToSlide(prev, idx, totalSlides, Date.now(), { stopPlayback }));
+  };
+
+  const handleReset = () => {
+    setPlayback((prev) => resetPlayback(prev));
+  };
+
+  const goPrev = () => {
+    setPlayback((prev) => goToSlide(prev, prev.slideIndex - 1, totalSlides, Date.now()));
+  };
+
+  const goNext = () => {
+    setPlayback((prev) => goToSlide(prev, prev.slideIndex + 1, totalSlides, Date.now()));
+  };
+
   useEffect(() => {
-    setSlideIndex(0);
-    setIsPlaying(false);
+    setPlayback(createInitialPlaybackState());
     setIsFullscreen(false);
   }, [recap.profile.userId, recap.year]);
 
@@ -74,44 +108,45 @@ export function StoryPlayer({
   }, [isFullscreen]);
 
   useEffect(() => {
-    if (!isPlaying) return;
-    const timer = window.setInterval(() => {
-      setSlideIndex((prev) => {
-        if (prev >= totalSlides - 1) {
-          setIsPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, AUTO_ADVANCE_MS);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, totalSlides]);
+    if (!playback.isPlaying) return;
+    const remainingMs = getRemainingMs(playback, Date.now(), AUTO_ADVANCE_MS);
+    const timer = window.setTimeout(() => {
+      setPlayback((prev) => advanceAutoSlide(prev, totalSlides, Date.now()));
+    }, remainingMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    playback.isPlaying,
+    playback.slideIndex,
+    playback.epoch,
+    playback.runStartedAt,
+    playback.elapsedMs,
+    totalSlides,
+  ]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (e.key === 'ArrowRight') {
-        setSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
+        setPlayback((prev) => goToSlide(prev, prev.slideIndex + 1, totalSlides, Date.now()));
       } else if (e.key === 'ArrowLeft') {
-        setSlideIndex((prev) => Math.max(0, prev - 1));
+        setPlayback((prev) => goToSlide(prev, prev.slideIndex - 1, totalSlides, Date.now()));
       } else if (e.key === ' ') {
         e.preventDefault();
-        setIsPlaying((prev) => !prev);
+        setPlayback((prev) => togglePlayback(prev, totalSlides, Date.now(), AUTO_ADVANCE_MS));
       } else if (e.key === 'Escape' && isFullscreen) {
         e.preventDefault();
+        setPlayback((prev) => syncSeekForMount(prev, Date.now(), AUTO_ADVANCE_MS));
         setIsFullscreen(false);
       } else if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
+        setPlayback((prev) => syncSeekForMount(prev, Date.now(), AUTO_ADVANCE_MS));
         setIsFullscreen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [totalSlides, isFullscreen]);
-
-  const goPrev = () => setSlideIndex((prev) => Math.max(0, prev - 1));
-  const goNext = () => setSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
 
   const maxMonthCount = Math.max(1, ...analytics.monthlyCounts.map((m) => m.count));
   const maxWeekdayCount = Math.max(1, ...analytics.weekdayDistribution.map((d) => d.count));
@@ -741,27 +776,45 @@ export function StoryPlayer({
 
       {/* Top Progress Segments */}
       <div className="relative z-30 flex items-center gap-1.5" role="tablist" aria-label="スライド進行状況">
-        {SLIDE_META.map((slide, idx) => (
-          <button
-            key={slide.id}
-            type="button"
-            role="tab"
-            aria-selected={idx === slideIndex}
-            aria-label={`スライド ${idx + 1}: ${slide.title}`}
-            onClick={() => setSlideIndex(idx)}
-            className="group relative h-6 flex-1 flex items-center focus-visible:outline-none"
-          >
-            <span className="block h-1 w-full overflow-hidden rounded-full bg-white/25">
-              <span
-                className="block h-full rounded-full transition-all duration-300"
-                style={{
-                  width: idx <= slideIndex ? '100%' : '0%',
-                  backgroundColor: idx === slideIndex ? theme.accentHex : '#ffffff',
-                }}
-              />
-            </span>
-          </button>
-        ))}
+        {SLIDE_META.map((slide, idx) => {
+          const segmentState = getSegmentVisualState(idx, playback);
+          return (
+            <button
+              key={slide.id}
+              type="button"
+              role="tab"
+              aria-selected={idx === slideIndex}
+              aria-label={`スライド ${idx + 1}: ${slide.title}`}
+              onClick={() => handleSelectSlide(idx)}
+              className="group relative h-6 flex-1 flex items-center focus-visible:outline-none"
+            >
+              <span className="block h-1 w-full overflow-hidden rounded-full bg-white/25">
+                {segmentState === 'seeking' ? (
+                  <span
+                    key={`${slide.id}-${playback.epoch}`}
+                    data-testid={`story-progress-active-${fullscreenMode ? 'fullscreen' : 'inline'}`}
+                    data-playing={isPlaying ? 'true' : 'false'}
+                    className="animate-story-progress block h-full w-full rounded-full"
+                    style={{
+                      backgroundColor: theme.accentHex,
+                      animationDuration: `${AUTO_ADVANCE_MS}ms`,
+                      animationDelay: `-${playback.barOriginMs}ms`,
+                      animationPlayState: isPlaying ? 'running' : 'paused',
+                    }}
+                  />
+                ) : (
+                  <span
+                    className="block h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: segmentState === 'upcoming' ? '0%' : '100%',
+                      backgroundColor: segmentState === 'active-static' ? theme.accentHex : '#ffffff',
+                    }}
+                  />
+                )}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Slim Story Header Bar (Fullscreen toggle / Close & Play controls) */}
@@ -775,7 +828,7 @@ export function StoryPlayer({
             <>
               <button
                 type="button"
-                onClick={() => setIsPlaying((prev) => !prev)}
+                onClick={handleTogglePlay}
                 aria-label={isPlaying ? '一時停止' : '自動再生'}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white/85 backdrop-blur-sm transition-colors hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
@@ -787,10 +840,7 @@ export function StoryPlayer({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setSlideIndex(0);
-                  setIsPlaying(false);
-                }}
+                onClick={handleReset}
                 aria-label="最初から見直す"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white/85 backdrop-blur-sm transition-colors hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
@@ -798,7 +848,7 @@ export function StoryPlayer({
               </button>
               <button
                 type="button"
-                onClick={() => setIsFullscreen(false)}
+                onClick={() => setFullscreenSynced(false)}
                 aria-label="全画面表示を閉じる"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
@@ -810,7 +860,7 @@ export function StoryPlayer({
           {!fullscreenMode && (
             <button
               type="button"
-              onClick={() => setIsFullscreen(true)}
+              onClick={() => setFullscreenSynced(true)}
               aria-label="全画面で再生"
               title="全画面表示 (F)"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-black/30 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
@@ -866,7 +916,7 @@ export function StoryPlayer({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setIsPlaying((prev) => !prev)}
+                onClick={handleTogglePlay}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-zinc-900 px-3.5 text-xs font-semibold text-zinc-100 transition-colors hover:border-white/30 whitespace-nowrap"
               >
                 {isPlaying ? (
@@ -884,7 +934,7 @@ export function StoryPlayer({
 
               <button
                 type="button"
-                onClick={() => setIsFullscreen(true)}
+                onClick={() => setFullscreenSynced(true)}
                 aria-label="ストーリーを全画面表示"
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-zinc-900 px-3 text-xs font-semibold text-zinc-100 transition-colors hover:border-white/30 hover:text-white whitespace-nowrap"
               >
@@ -894,10 +944,7 @@ export function StoryPlayer({
 
               <button
                 type="button"
-                onClick={() => {
-                  setSlideIndex(0);
-                  setIsPlaying(false);
-                }}
+                onClick={handleReset}
                 aria-label="最初から見直す"
                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-white/15 bg-zinc-900 text-zinc-300 transition-colors hover:border-white/30 hover:text-white"
               >
@@ -939,10 +986,7 @@ export function StoryPlayer({
                   <button
                     key={slide.id}
                     type="button"
-                    onClick={() => {
-                      setSlideIndex(idx);
-                      setIsPlaying(false);
-                    }}
+                    onClick={() => handleSelectSlide(idx, true)}
                     className={`flex min-h-[48px] items-center justify-between rounded-xl border px-4 py-3 text-left transition-all ${
                       isCurrent
                         ? 'border-white/40 bg-zinc-900 text-white'
@@ -1022,7 +1066,7 @@ export function StoryPlayer({
           aria-modal="true"
           aria-label="ストーリー全画面表示"
           data-testid="story-fullscreen-overlay"
-          onClick={() => setIsFullscreen(false)}
+          onClick={() => setFullscreenSynced(false)}
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/95 backdrop-blur-md sm:p-6"
         >
           {/* Desktop flanking previous arrow */}
